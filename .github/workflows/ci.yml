@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - name: Rol de aplicacion sin privilegios (RLS)
+        run: psql postgresql://orbit:orbit_dev@localhost:5433/orbit_test -f ../infra/db-init/01-app-role.sql
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa
       - run: pip install -e ".[dev]"
       - run: pytest -q

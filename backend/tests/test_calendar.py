@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.db import SessionLocal
+from app.core.db import system_session
 from app.main import app
 from app.modules.calendar.service import generate_reminders
 from tests.conftest import PASSWORD, bootstrap, login
@@ -71,7 +71,7 @@ def test_reminders_are_idempotent(lawyer):
     lawyer.post("/api/v1/events", json={"kind": "audiencia", "title": "Audiencia manana", "starts_at": iso(hours=2), "remind_minutes_before": 180})
     lawyer.post("/api/v1/events", json={"kind": "audiencia", "title": "Audiencia lejana", "starts_at": iso(10), "remind_minutes_before": 60})
     lawyer.post("/api/v1/tasks", json={"title": "Tarea atrasada", "due_at": iso(-1)})
-    with SessionLocal() as db:
+    with system_session() as db:
         assert generate_reminders(db) == 2
         assert generate_reminders(db) == 0
     kinds = sorted(n["kind"] for n in lawyer.get("/api/v1/notifications").json())

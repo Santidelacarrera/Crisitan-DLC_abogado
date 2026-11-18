@@ -1,16 +1,18 @@
 from datetime import timedelta
 
+import hashlib
 import hmac
+import secrets
 import time
 
 import pyotp
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.db import utcnow
 from app.core.security import decrypt_secret, hash_password, verify_password
-from app.modules.identity.models import Organization, Permission, Role, User
+from app.modules.identity.models import MfaBackupCode, Organization, Permission, Role, User
 from app.modules.identity.permissions import ALL_PERMISSIONS, DEFAULT_ROLES
 
 
@@ -85,6 +87,43 @@ def mfa_code_valid(user: User, code: str | None) -> bool:
     return False
 
 
+BACKUP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+BACKUP_CODE_COUNT = 8
+
+
+def _normalize_backup(code: str) -> str:
+    return "".join(ch for ch in code.upper() if ch.isalnum())
+
+
+def _backup_hash(code: str) -> str:
+    # HMAC con la clave del servidor: un volcado de la base no permite probar codigos sin ella.
+    return hmac.new(settings.secret_key.encode(), _normalize_backup(code).encode(), hashlib.sha256).hexdigest()
+
+
+def generate_backup_codes(db: Session, user: User) -> list[str]:
+    db.execute(delete(MfaBackupCode).where(MfaBackupCode.user_id == user.id))
+    codes = ["".join(secrets.choice(BACKUP_ALPHABET) for _ in range(10)) for _ in range(BACKUP_CODE_COUNT)]
+    for code in codes:
+        db.add(MfaBackupCode(user_id=user.id, code_hash=_backup_hash(code)))
+    return [f"{c[:5]}-{c[5:]}" for c in codes]
+
+
+def consume_backup_code(db: Session, user: User, code: str) -> bool:
+    if len(_normalize_backup(code)) != 10:
+        return False
+    row = db.scalar(select(MfaBackupCode).where(
+        MfaBackupCode.user_id == user.id, MfaBackupCode.code_hash == _backup_hash(code),
+        MfaBackupCode.used_at.is_(None)))
+    if row is None:
+        return False
+    row.used_at = utcnow()
+    return True
+
+
+def second_factor_valid(db: Session, user: User, code: str | None) -> bool:
+    return bool(code) and (mfa_code_valid(user, code) or consume_backup_code(db, user, code))
+
+
 def authenticate(db: Session, email: str, password: str, code: str | None = None) -> User:
     user = db.scalar(select(User).where(User.email == email.lower()))
     now = utcnow()
@@ -101,7 +140,7 @@ def authenticate(db: Session, email: str, password: str, code: str | None = None
     if user.mfa_enabled:
         if not code:
             raise AuthError("mfa_required")
-        if not mfa_code_valid(user, code):
+        if not second_factor_valid(db, user, code):
             user.failed_logins += 1
             if user.failed_logins >= settings.max_failed_logins:
                 user.locked_until = now + timedelta(minutes=settings.lockout_minutes)

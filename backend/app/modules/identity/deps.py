@@ -4,7 +4,7 @@ from collections.abc import Callable
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.core.db import get_db
+from app.core.db import bind_org, get_db
 from app.core.security import decode_session_token
 from app.modules.identity.models import User
 
@@ -24,6 +24,8 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
         if not cookie or not hmac.compare_digest(cookie, header):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "csrf_failed")
 
+    # El token esta firmado: fija la organizacion antes de leer nada para que RLS filtre desde la primera consulta.
+    bind_org(db, claims["org"])
     user = db.get(User, int(claims["sub"]))
     if user is None or not user.is_active or user.organization_id != claims["org"]:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not_authenticated")

@@ -4,11 +4,16 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 class LoginIn(BaseModel):
     email: EmailStr
     password: str
-    code: str | None = Field(default=None, max_length=10)
+    code: str | None = Field(default=None, max_length=16)
 
 
 class CodeIn(BaseModel):
     code: str = Field(min_length=6, max_length=10)
+
+
+class EnabledOut(BaseModel):
+    user: "UserOut"
+    backup_codes: list[str]
 
 
 class MfaDisableIn(CodeIn):

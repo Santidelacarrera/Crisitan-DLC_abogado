@@ -1,37 +1,54 @@
 import os
+from pathlib import Path
 
-os.environ["DATABASE_URL"] = os.environ.get(
-    "TEST_DATABASE_URL", "postgresql+psycopg://orbit:orbit_dev@localhost:5433/orbit_test"
+ADMIN_URL = os.environ.get(
+    "TEST_ADMIN_DATABASE_URL", "postgresql+psycopg://orbit:orbit_dev@localhost:5433/orbit_test"
 )
+# La aplicacion se prueba con el rol sin privilegios: asi las politicas RLS se ejercitan de verdad.
+os.environ["DATABASE_URL"] = os.environ.get(
+    "TEST_DATABASE_URL", "postgresql+psycopg://orbit_app:orbit_app_dev@localhost:5433/orbit_test"
+)
+os.environ["MIGRATION_DATABASE_URL"] = ADMIN_URL
 os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-bytes!!")
 os.environ["COOKIE_SECURE"] = "false"
 os.environ.setdefault("FILE_KEY", "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=")
 os.environ["STORAGE_DIR"] = "storage_test"
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
-from app.core.db import Base, engine
 from app.core.mail import get_mailer
 from app.main import app
-from app.modules.audit import models as _a  # noqa: F401
-from app.modules.calendar import models as _cal  # noqa: F401
-from app.modules.documents import models as _d  # noqa: F401
-from app.modules.cases import models as _c  # noqa: F401
-from app.modules.clients import models as _cl  # noqa: F401
-from app.modules.judicial import models as _j  # noqa: F401
-from app.modules.identity import models as _i  # noqa: F401
 
 PASSWORD = "clave-segura-123"
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+admin_engine = create_engine(ADMIN_URL)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def migrated_schema():
+    """Construye el esquema con las migraciones reales (incluidas las politicas RLS), no con create_all."""
+    with admin_engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_ROOT / "migrations"))
+    command.upgrade(config, "head")
 
 
 @pytest.fixture(autouse=True)
-def clean_db():
+def clean_db(migrated_schema):
     from app.core import ratelimit
 
     ratelimit.reset()
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+    with admin_engine.begin() as conn:
+        tables = conn.execute(text(
+            "select string_agg(quote_ident(tablename), ', ') from pg_tables "
+            "where schemaname = 'public' and tablename <> 'alembic_version'")).scalar()
+        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
 
 
 @pytest.fixture

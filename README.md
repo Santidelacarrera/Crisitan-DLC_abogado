@@ -6,6 +6,15 @@ Gestion juridica para abogados en Chile. Estado real de cada parte en [ROADMAP.m
 
 ```powershell
 docker compose up -d db redis
+```
+
+El rol sin privilegios `orbit_app` lo crea `infra/db-init/01-app-role.sql` al inicializar un volumen nuevo. Si tu volumen ya existia:
+
+```powershell
+Get-Content infra\db-init\01-app-role.sql | docker compose exec -T db psql -U orbit
+```
+
+```powershell
 cd backend
 python -m venv .venv; .\.venv\Scripts\pip install -e ".[dev]"
 copy .env.example .env   # definir SECRET_KEY y FILE_KEY (Fernet)
@@ -13,7 +22,7 @@ copy .env.example .env   # definir SECRET_KEY y FILE_KEY (Fernet)
 .\.venv\Scripts\uvicorn app.main:app --reload
 ```
 
-Tests (requieren la base `orbit_test` en el Postgres de compose):
+Las migraciones corren con `MIGRATION_DATABASE_URL` (propietario) y la API con `DATABASE_URL` (orbit_app). Tests (requieren la base `orbit_test` y el rol `orbit_app`):
 
 ```powershell
 docker compose exec db psql -U orbit -c "CREATE DATABASE orbit_test"

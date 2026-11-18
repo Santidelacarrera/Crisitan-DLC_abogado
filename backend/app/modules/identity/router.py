@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.db import get_db, utcnow
+from app.core.db import get_db, system_db, utcnow
 from app.core.mail import Mailer, get_mailer
 from app.core.ratelimit import limit
 from app.core.security import (
@@ -20,10 +20,12 @@ from app.modules.audit import service as audit
 from app.modules.audit.models import AuditLog
 from app.modules.identity import service
 from app.modules.identity.deps import CSRF_COOKIE, SESSION_COOKIE, current_user, require
-from app.modules.identity.models import Organization, PasswordResetToken, Role, User
+from sqlalchemy import delete
+
+from app.modules.identity.models import MfaBackupCode, Organization, PasswordResetToken, Role, User
 from app.modules.identity.schemas import (
     BootstrapIn, CodeIn, LoginIn, MfaDisableIn, PasswordChangeIn, PasswordResetIn, RoleIn, UserCreateIn,
-    ResetConfirmIn, ResetRequestIn, UserOut,
+    ResetConfirmIn, ResetRequestIn, UserOut, EnabledOut,
 )
 
 router = APIRouter()
@@ -63,7 +65,7 @@ def _start_session(response: Response, user: User) -> None:
 
 @router.post("/auth/bootstrap", response_model=UserOut, status_code=status.HTTP_201_CREATED,
              dependencies=[Depends(limit("bootstrap", 10, 60))])
-def bootstrap(body: BootstrapIn, request: Request, db: Session = Depends(get_db)):
+def bootstrap(body: BootstrapIn, request: Request, db: Session = Depends(system_db)):
     has_orgs = db.scalar(select(func.count(Organization.id))) > 0
     if has_orgs and not settings.allow_org_signup:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "signup_disabled")
@@ -83,7 +85,7 @@ def bootstrap(body: BootstrapIn, request: Request, db: Session = Depends(get_db)
 
 
 @router.post("/auth/login", response_model=UserOut, dependencies=[Depends(limit("login", 30, 60))])
-def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(system_db)):
     try:
         user = service.authenticate(db, body.email, body.password, body.code)
     except service.AuthError as exc:
@@ -190,14 +192,15 @@ def mfa_setup(user: User = Depends(current_user), db: Session = Depends(get_db))
     return {"secret": secret, "otpauth_uri": uri}
 
 
-@router.post("/auth/mfa/enable", response_model=UserOut, dependencies=[Depends(limit("account", 10, 60))])
+@router.post("/auth/mfa/enable", response_model=EnabledOut, dependencies=[Depends(limit("account", 10, 60))])
 def mfa_enable(body: CodeIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     if not service.mfa_code_valid(user, body.code):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_code")
     user.mfa_enabled = True
+    codes = service.generate_backup_codes(db, user)
     audit.record(db, "auth.mfa_enabled", org_id=user.organization_id, actor_id=user.id, ip=_ip(request))
     db.commit()
-    return to_out(user)
+    return EnabledOut(user=to_out(user), backup_codes=codes)
 
 
 @router.post("/auth/mfa/disable", response_model=UserOut, dependencies=[Depends(limit("account", 10, 60))])
@@ -206,6 +209,7 @@ def mfa_disable(body: MfaDisableIn, request: Request, user: User = Depends(curre
     if not user.mfa_enabled or not verify_password(body.password, user.password_hash) or not service.mfa_code_valid(user, body.code):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_code")
     user.mfa_enabled, user.mfa_secret_enc = False, None
+    db.execute(delete(MfaBackupCode).where(MfaBackupCode.user_id == user.id))
     audit.record(db, "auth.mfa_disabled", org_id=user.organization_id, actor_id=user.id, ip=_ip(request))
     db.commit()
     return to_out(user)
@@ -273,6 +277,7 @@ def reset_mfa(
 ):
     target = _managed_user(db, actor, user_id)
     target.mfa_enabled, target.mfa_secret_enc, target.mfa_last_step = False, None, None
+    db.execute(delete(MfaBackupCode).where(MfaBackupCode.user_id == target.id))
     target.token_version += 1
     audit.record(db, "user.mfa_reset", org_id=actor.organization_id, actor_id=actor.id,
                  entity="user", entity_id=target.id, ip=_ip(request))
@@ -289,7 +294,7 @@ def features():
              dependencies=[Depends(limit("reset", 5, 60))])
 def request_password_reset(
     body: ResetRequestIn, request: Request,
-    db: Session = Depends(get_db), mailer: Mailer | None = Depends(get_mailer),
+    db: Session = Depends(system_db), mailer: Mailer | None = Depends(get_mailer),
 ):
     # Respuesta identica exista o no la cuenta: no se puede enumerar usuarios.
     if mailer is None:
@@ -317,7 +322,7 @@ def request_password_reset(
 
 @router.post("/auth/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT,
              dependencies=[Depends(limit("reset", 5, 60))])
-def confirm_password_reset(body: ResetConfirmIn, request: Request, db: Session = Depends(get_db)):
+def confirm_password_reset(body: ResetConfirmIn, request: Request, db: Session = Depends(system_db)):
     token = db.scalar(select(PasswordResetToken).where(
         PasswordResetToken.token_hash == hashlib.sha256(body.token.encode()).hexdigest()))
     now = utcnow()
@@ -331,3 +336,17 @@ def confirm_password_reset(body: ResetConfirmIn, request: Request, db: Session =
     audit.record(db, "auth.password_reset_completed", org_id=user.organization_id, actor_id=user.id,
                  ip=_ip(request))
     db.commit()
+
+
+@router.post("/auth/mfa/backup-codes", dependencies=[Depends(limit("account", 10, 60))])
+def regenerate_backup_codes(
+    body: MfaDisableIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    if not user.mfa_enabled or not verify_password(body.password, user.password_hash) or not service.mfa_code_valid(user, body.code):
+        db.commit()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_code")
+    codes = service.generate_backup_codes(db, user)
+    audit.record(db, "auth.mfa_backup_codes_regenerated", org_id=user.organization_id, actor_id=user.id,
+                 ip=_ip(request))
+    db.commit()
+    return {"backup_codes": codes}

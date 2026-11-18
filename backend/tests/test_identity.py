@@ -96,7 +96,8 @@ def _enable_mfa(c):
 
     secret = c.post("/api/v1/auth/mfa/setup").json()["secret"]
     totp = pyotp.TOTP(secret)
-    assert c.post("/api/v1/auth/mfa/enable", json={"code": totp.now()}).json()["mfa_enabled"] is True
+    enabled = c.post("/api/v1/auth/mfa/enable", json={"code": totp.now()}).json()
+    assert enabled["user"]["mfa_enabled"] is True
     return totp
 
 
@@ -248,7 +249,7 @@ def test_password_reset_does_not_reveal_accounts(client, outbox):
 
 
 def test_password_reset_token_expires_and_new_request_invalidates_old(client, outbox):
-    from app.core.db import SessionLocal
+    from app.core.db import system_session
     from app.modules.identity.models import PasswordResetToken
     from app.core.db import utcnow
     from datetime import timedelta
@@ -260,7 +261,7 @@ def test_password_reset_token_expires_and_new_request_invalidates_old(client, ou
     second = _token_from(outbox)
     body = {"new_password": "nueva-clave-recuperada-1"}
     assert client.post("/api/v1/auth/password-reset/confirm", json={"token": first, **body}).status_code == 422
-    with SessionLocal() as db:
+    with system_session() as db:
         for t in db.query(PasswordResetToken).all():
             t.expires_at = utcnow() - timedelta(minutes=1)
         db.commit()
@@ -271,3 +272,60 @@ def test_password_reset_disabled_without_smtp(client):
     bootstrap(client)
     assert client.get("/api/v1/auth/features").json() == {"password_reset": False}
     assert client.post("/api/v1/auth/password-reset/request", json={"email": "abogado@a.cl"}).status_code == 503
+
+
+def _enable_with_codes(c):
+    import pyotp
+
+    secret = c.post("/api/v1/auth/mfa/setup").json()["secret"]
+    totp = pyotp.TOTP(secret)
+    codes = c.post("/api/v1/auth/mfa/enable", json={"code": totp.now()}).json()["backup_codes"]
+    return totp, codes
+
+
+def test_backup_codes_are_single_use_and_log_in(client):
+    bootstrap(client)
+    login(client)
+    _, codes = _enable_with_codes(client)
+    assert len(codes) == 8 and len(set(codes)) == 8
+    creds = {"email": "abogado@a.cl", "password": PASSWORD}
+    assert new_client().post("/api/v1/auth/login", json={**creds, "code": codes[0]}).status_code == 200
+    assert new_client().post("/api/v1/auth/login", json={**creds, "code": codes[0]}).status_code == 401
+    assert new_client().post("/api/v1/auth/login", json={**creds, "code": codes[1].lower().replace("-", " ")}).status_code == 200
+
+
+def test_backup_codes_are_stored_hashed(client):
+    from app.core.db import system_session
+    from app.modules.identity.models import MfaBackupCode
+
+    bootstrap(client)
+    login(client)
+    _, codes = _enable_with_codes(client)
+    with system_session() as db:
+        stored = {row.code_hash for row in db.query(MfaBackupCode).all()}
+    assert len(stored) == 8
+    assert all(c.replace("-", "") not in h for c in codes for h in stored)
+
+
+def test_regenerating_backup_codes_invalidates_old_ones(client):
+    import time as _time
+
+    bootstrap(client)
+    login(client)
+    totp, old = _enable_with_codes(client)
+    bad = client.post("/api/v1/auth/mfa/backup-codes", json={"code": totp.at(_time.time() + 30), "password": "equivocada-12345"})
+    assert bad.status_code == 422
+    fresh = client.post("/api/v1/auth/mfa/backup-codes", json={"code": totp.at(_time.time() + 30), "password": PASSWORD}).json()["backup_codes"]
+    creds = {"email": "abogado@a.cl", "password": PASSWORD}
+    assert new_client().post("/api/v1/auth/login", json={**creds, "code": old[0]}).status_code == 401
+    assert new_client().post("/api/v1/auth/login", json={**creds, "code": fresh[0]}).status_code == 200
+
+
+def test_wrong_backup_codes_count_towards_lockout(client):
+    bootstrap(client)
+    login(client)
+    _enable_with_codes(client)
+    creds = {"email": "abogado@a.cl", "password": PASSWORD}
+    for _ in range(5):
+        new_client().post("/api/v1/auth/login", json={**creds, "code": "AAAAA-AAAAA"})
+    assert new_client().post("/api/v1/auth/login", json={**creds, "code": "AAAAA-AAAAA"}).status_code == 401

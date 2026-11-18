@@ -168,18 +168,18 @@ def test_download_roundtrip_and_stored_encrypted(lawyer):
 def test_stuck_documents_are_recovered_without_duplicating_data(lawyer):
     from datetime import timedelta
 
-    from app.core.db import SessionLocal, utcnow
+    from app.core.db import system_session, utcnow
     from app.modules.documents.models import Document, DocumentExtraction
     from app.modules.documents.service import recover_pending
 
     doc_id = upload(lawyer, make_pdf(RESOLUCION)).json()["id"]
-    with SessionLocal() as db:
+    with system_session() as db:
         doc = db.get(Document, doc_id)
         doc.status, doc.updated_at = "processing", utcnow() - timedelta(minutes=30)
         db.commit()
     assert recover_pending() == 1
     assert recover_pending() == 0
-    with SessionLocal() as db:
+    with system_session() as db:
         rols = db.query(DocumentExtraction).filter_by(document_id=doc_id, field="rol").count()
         assert db.get(Document, doc_id).status == "needs_review" and rols == 1
 

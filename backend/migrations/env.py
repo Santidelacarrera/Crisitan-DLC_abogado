@@ -1,7 +1,9 @@
 from alembic import context
 
 from app.core.config import settings
-from app.core.db import Base, engine
+from sqlalchemy import create_engine
+
+from app.core.db import Base
 from app.modules.audit import models as _audit  # noqa: F401
 from app.modules.calendar import models as _calendar  # noqa: F401
 from app.modules.cases import models as _cases  # noqa: F401
@@ -19,6 +21,7 @@ def run() -> None:
         with context.begin_transaction():
             context.run_migrations()
         return
+    engine = create_engine(settings.migration_database_url or settings.database_url)
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():

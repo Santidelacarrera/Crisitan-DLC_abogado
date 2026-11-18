@@ -53,7 +53,7 @@ export default function Login() {
         </label>
         {needsCode && (
           <label className="block text-sm">
-            Codigo de verificacion (app autenticadora)
+            Codigo de verificacion o codigo de respaldo
             <input className="input mt-1" inputMode="numeric" autoComplete="one-time-code" required autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
           </label>
         )}

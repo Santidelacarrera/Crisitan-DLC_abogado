@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.db import SessionLocal, utcnow
+from app.core.db import system_session, utcnow
 from app.modules.cases.models import LegalCase
 from app.modules.documents import ocr, text as doctext
 from app.modules.documents.extractors import extract_candidates
@@ -23,7 +23,7 @@ def sha256(data: bytes) -> str:
 
 
 def process_document(document_id: int) -> None:
-    with SessionLocal() as db:
+    with system_session() as db:
         doc = db.get(Document, document_id)
         try:
             _process(db, doc)
@@ -98,7 +98,7 @@ def _store_chunks(db: Session, doc: Document, pages: list[str]) -> None:
 def recover_pending() -> int:
     """Reprocesa lo que quedo atascado (caida del proceso) y lo que esperaba un motor OCR ahora disponible."""
     cutoff = utcnow() - timedelta(minutes=settings.stuck_minutes)
-    with SessionLocal() as db:
+    with system_session() as db:
         stuck = db.scalars(select(Document.id).where(
             Document.status.in_(("uploaded", "processing")), Document.updated_at < cutoff)).all()
         waiting_ocr = db.scalars(select(Document.id).where(Document.status == "needs_ocr")).all() if ocr.available() else []

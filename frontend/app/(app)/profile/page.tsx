@@ -10,6 +10,7 @@ export default function ProfilePage() {
   const [code, setCode] = useState("");
   const [current, setCurrent] = useState("");
   const [disablePassword, setDisablePassword] = useState("");
+  const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
   const [next, setNext] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +33,16 @@ export default function ProfilePage() {
       <PageTitle>Mi cuenta</PageTitle>
       <ErrorBox message={error} />
       {message && <p className="mb-3 rounded bg-emerald-50 p-2 text-sm text-emerald-800">{message}</p>}
+      {backupCodes && (
+        <div className="card mb-4 text-sm">
+          <h2 className="mb-1 font-semibold">Codigos de respaldo</h2>
+          <p className="mb-2 text-slate-600">Guardalos en un lugar seguro. Cada uno sirve una sola vez si pierdes tu dispositivo y no se volveran a mostrar.</p>
+          <ul className="mb-3 grid grid-cols-2 gap-1 font-mono">
+            {backupCodes.map((c) => <li key={c}>{c}</li>)}
+          </ul>
+          <button className="btn" onClick={() => window.location.reload()}>Ya los guarde</button>
+        </div>
+      )}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card space-y-3 text-sm">
           <h2 className="font-semibold">Verificacion en dos pasos</h2>
@@ -40,14 +51,17 @@ export default function ProfilePage() {
               <p>Activa. Para desactivarla ingresa tu contrasena y un codigo vigente.</p>
               <input className="input" type="password" autoComplete="current-password" placeholder="Contrasena" value={disablePassword} onChange={(e) => setDisablePassword(e.target.value)} />
               <input className="input" inputMode="numeric" placeholder="Codigo" value={code} onChange={(e) => setCode(e.target.value)} />
-              <button className="btn-ghost" onClick={() => attempt(() => api("/auth/mfa/disable", { method: "POST", json: { code, password: disablePassword } }), "Verificacion desactivada.", true)}>Desactivar</button>
+              <div className="flex gap-2">
+                <button className="btn-ghost" onClick={() => attempt(() => api("/auth/mfa/disable", { method: "POST", json: { code, password: disablePassword } }), "Verificacion desactivada.", true)}>Desactivar</button>
+                <button className="btn-ghost" onClick={() => attempt(async () => setBackupCodes((await api<{ backup_codes: string[] }>("/auth/mfa/backup-codes", { method: "POST", json: { code, password: disablePassword } })).backup_codes), "Codigos regenerados: los anteriores ya no sirven.")}>Nuevos codigos de respaldo</button>
+              </div>
             </>
           ) : setup ? (
             <>
               <p>Agrega esta clave en tu app autenticadora (Google Authenticator, Authy u otra) y escribe el codigo que genera.</p>
               <code className="block break-all rounded bg-slate-100 p-2">{setup.secret}</code>
               <input className="input" inputMode="numeric" placeholder="Codigo de 6 digitos" value={code} onChange={(e) => setCode(e.target.value)} />
-              <button className="btn" onClick={() => attempt(() => api("/auth/mfa/enable", { method: "POST", json: { code } }), "Verificacion activada.", true)}>Activar</button>
+              <button className="btn" onClick={() => attempt(async () => { const r = await api<{ backup_codes: string[] }>("/auth/mfa/enable", { method: "POST", json: { code } }); setBackupCodes(r.backup_codes); setSetup(null); }, "Verificacion activada.")}>Activar</button>
             </>
           ) : (
             <button className="btn" onClick={async () => setSetup(await api("/auth/mfa/setup", { method: "POST" }))}>Configurar</button>

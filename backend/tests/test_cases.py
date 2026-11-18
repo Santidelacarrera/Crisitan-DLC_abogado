@@ -121,3 +121,26 @@ def test_dashboard_counts_real_data(lawyer):
     d = lawyer.get("/api/v1/dashboard").json()
     assert d["total_cases"] == 2
     assert d["cases_by_admin_state"] == {"active": 1, "draft": 1}
+
+
+def test_parties_listing(lawyer):
+    cid = make_client(lawyer)
+    case_id = lawyer.post("/api/v1/cases", json={"name": "Caso con partes", "client_id": cid}).json()["id"]
+    cp = lawyer.post("/api/v1/counterparties", json={"name": "Contraparte SA", "rut": "11.111.111-1"}).json()["id"]
+    assert lawyer.post(f"/api/v1/cases/{case_id}/parties", json={"counterparty_id": cp, "role": "demandado"}).status_code == 201
+    parties = lawyer.get(f"/api/v1/cases/{case_id}/parties").json()
+    assert parties[0]["name"] == "Contraparte SA" and parties[0]["role"] == "demandado" and parties[0]["rut"] == "11111111-1"
+
+
+def test_access_listing_and_revocation(lawyer):
+    cid = make_client(lawyer)
+    sec = secretary(lawyer)
+    case_id = lawyer.post("/api/v1/cases", json={"name": "Reservada", "client_id": cid, "is_restricted": True}).json()["id"]
+    sec_id = lawyer.get("/api/v1/users").json()[1]["id"]
+    lawyer.post(f"/api/v1/cases/{case_id}/access", params={"user_id": sec_id})
+    assert [a["user_id"] for a in lawyer.get(f"/api/v1/cases/{case_id}/access").json()] == [sec_id]
+    assert sec.get(f"/api/v1/cases/{case_id}").status_code == 200
+    assert sec.get(f"/api/v1/cases/{case_id}/access").status_code == 403
+    assert lawyer.delete(f"/api/v1/cases/{case_id}/access/{sec_id}").status_code == 204
+    assert sec.get(f"/api/v1/cases/{case_id}").status_code == 404
+    assert lawyer.get(f"/api/v1/cases/{case_id}/access").json() == []

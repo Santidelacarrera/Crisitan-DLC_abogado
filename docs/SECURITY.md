@@ -3,16 +3,16 @@
 Implementado y cubierto por tests:
 - Contrasenas con Argon2id; verificacion de tiempo constante ante usuarios inexistentes; bloqueo 15 min tras 5 fallos.
 - Sesion en cookie HttpOnly firmada; CSRF por doble envio en toda mutacion.
-- Aislamiento por organizacion en cada consulta; expedientes restringidos por `case_access`; documentos, eventos, tareas y busqueda heredan la visibilidad del expediente.
+- Aislamiento por organizacion en dos capas: filtros en la aplicacion y Row Level Security en PostgreSQL (ver al final). Ademas: expedientes restringidos por `case_access`; documentos, eventos, tareas y busqueda heredan la visibilidad del expediente.
 - Permisos por modulo (abogado_principal, secretaria); la secretaria solo crea borradores, no aprueba datos ni plazos, no usa el modulo judicial ni notas privadas.
 - Archivos: tipo detectado por contenido (no por extension), limite 25 MB, deduplicacion SHA-256, cifrado Fernet en reposo, descarga como adjunto, DOCX con defusedxml y limite de tamano.
-- MFA TOTP (secreto cifrado en reposo), cambio y restablecimiento de contrasena que revocan sesiones anteriores (token_version), limite de 30 intentos de login por minuto y por IP (en memoria, un solo nodo).
+- MFA TOTP (secreto cifrado en reposo) con 8 codigos de respaldo de un solo uso guardados como HMAC, cambio y restablecimiento de contrasena que revocan sesiones anteriores (token_version), limite de 30 intentos de login por minuto y por IP (en memoria, un solo nodo).
 - Recuperacion de contrasena: token aleatorio de 256 bits guardado solo como hash, un solo uso, vence en 30 min, una solicitud nueva invalida las anteriores, respuesta identica exista o no la cuenta; requiere SMTP configurado.
 - Auditoria de acciones sensibles, incluidas consultas del asistente.
 - El conector judicial no contiene cliente HTTP ni navegador; no almacena credenciales.
 
 No implementado (no asumir cobertura):
-- Codigos de respaldo MFA (si se pierde el dispositivo, un administrador restablece el MFA), RLS de PostgreSQL (defensa en profundidad), rate limiting distribuido, antivirus, gestor de secretos/KMS (la clave de archivos viene de variable de entorno), rotacion de claves, backups, TLS (se termina en el proxy), CSP.
+- Rate limiting distribuido, antivirus, gestor de secretos/KMS (la clave de archivos viene de variable de entorno), rotacion de claves, backups, TLS (se termina en el proxy), CSP.
 - Cumplimiento Ley 19.628 / 21.719 y secreto profesional: requiere revision legal; los controles tecnicos no lo garantizan.
 - Cerrar sesion solo borra las cookies; el token firmado sigue valido hasta expirar o hasta cambiar la contrasena.
 
@@ -30,6 +30,12 @@ Riesgos aceptados y documentados:
 
 Con `LLM_ENABLED=true` las consultas del usuario y los resultados de las herramientas (datos de expedientes, fragmentos de documentos) se envian al proveedor del modelo. Eso es un tratamiento de datos por un tercero que el estudio debe evaluar (secreto profesional, Ley 19.628 y 21.719, contrato con el proveedor) antes de activarlo. Las herramientas del modelo son solo de lectura, usan los permisos del usuario que pregunta y no incluyen credenciales. El contenido de documentos se trata como datos, no como instrucciones, pero la inyeccion de instrucciones en texto de documentos es un riesgo conocido que no esta eliminado.
 
-## Row Level Security (no implementado)
+## Row Level Security (implementado, migracion 0008)
 
-Se decidio no activarlo a medias. Una RLS correcta exige un rol de base de datos sin privilegios de superusuario, fijar la organizacion por transaccion y excepciones controladas para el inicio de sesion; una version parcial daria una falsa sensacion de proteccion. El aislamiento actual esta en la capa de aplicacion y cubierto por pruebas de aislamiento entre organizaciones.
+- La aplicacion se conecta con el rol `orbit_app` (sin superusuario ni BYPASSRLS); las migraciones usan el propietario del esquema. El rol lo crea `infra/db-init/01-app-role.sql`; la contrasena de desarrollo debe reemplazarse por un secreto en produccion.
+- Cada transaccion fija `app.org_id` desde el token firmado antes de la primera consulta (`bind_org`); el valor es local a la transaccion, asi una conexion del pool nunca hereda la organizacion de otra peticion. Sin organizacion, ninguna fila es visible.
+- Las politicas cubren todas las tablas de negocio (directas por `organization_id`, hijas por su tabla padre) y tienen `WITH CHECK`, por lo que tampoco se puede escribir en otra organizacion. Una prueba falla si se agrega una tabla sin RLS.
+- Excepcion controlada: el contexto de sistema (`app.system`) existe solo para inicio de sesion, registro, recuperacion de contrasena, el worker y las tareas en segundo plano, que no tienen una organizacion de antemano. Quien ejecute codigo con ese contexto ve todo; hay que mantenerlo restringido a esas rutas.
+- Los intentos de login fallidos se guardan sin organizacion y ningun tenant los ve.
+- Limite: RLS protege contra consultas que olviden su filtro; no sustituye los permisos por rol ni por expediente, que siguen en la aplicacion. Un administrador de la base de datos (o el propietario del esquema) sigue viendo todo.
+- Verificado con pruebas contra PostgreSQL real, con el esquema creado por las migraciones y la aplicacion conectada como `orbit_app`.

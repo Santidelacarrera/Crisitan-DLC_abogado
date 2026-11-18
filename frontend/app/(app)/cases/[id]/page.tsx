@@ -3,6 +3,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { api, errorText, type CaseRow, type DocumentRow, type Page } from "@/lib/api";
 import { can, useMe } from "@/components/Shell";
+import { AccessPanel, EditCase, Parties, PrivateNotes } from "@/components/CasePanels";
 import { Badge, ErrorBox, PageTitle } from "@/components/ui";
 import { useLoad } from "@/lib/use-load";
 import Link from "next/link";
@@ -86,6 +87,13 @@ export default function CaseDetail() {
               <li key={m.id} className="py-2">{m.occurred_on} - {m.description}</li>
             ))}
           </ul>
+        </div>
+
+        <div className="lg:col-span-3 grid gap-4 lg:grid-cols-2">
+          <EditCase key={`${c.id}-${c.admin_state}-${c.strategic_state}-${c.is_restricted}`} c={c} onSaved={caseData.reload} />
+          <Parties caseId={c.id} />
+          {can(me, "private_notes:write") && <PrivateNotes caseId={c.id} />}
+          {isLawyer && c.is_restricted && <AccessPanel caseId={c.id} />}
         </div>
 
         {cmp?.has_external_data && (

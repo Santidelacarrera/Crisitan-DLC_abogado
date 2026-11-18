@@ -32,8 +32,9 @@ def mermaid() -> str:
 HEADER = """# Base de datos
 
 Diagrama generado desde los modelos con `python scripts/er_diagram.py`; no editar a mano.
-Las migraciones estan en `backend/migrations/versions`. Toda tabla de negocio lleva `organization_id`
-(directo o a traves de su expediente) y toda consulta se filtra por organizacion y permisos en la capa de aplicacion.
+Las migraciones estan en `backend/migrations/versions`. Toda tabla de negocio lleva `organization_id` (o hereda de su tabla padre)
+y esta protegida con Row Level Security (migracion 0008): sin organizacion fijada en la transaccion no se ve ninguna fila.
+Ademas, la aplicacion filtra por organizacion y permisos. Las unicas tablas sin RLS son `permissions` y `alembic_version`.
 
 Decisiones relevantes:
 - `document_chunks.tsv` es una columna generada (`to_tsvector('spanish', text)`) con indice GIN: la busqueda es textual.

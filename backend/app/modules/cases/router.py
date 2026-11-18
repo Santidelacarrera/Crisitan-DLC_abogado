@@ -328,3 +328,33 @@ def dashboard(user: User = Depends(require("cases:read")), db: Session = Depends
         "recent_activity": [{"action": a.action, "entity_id": a.entity_id, "created_at": a.created_at}
                             for a in recent],
     }
+
+
+@router.get("/cases/{case_id}/parties")
+def list_parties(case_id: int, user: User = Depends(require("cases:read")), db: Session = Depends(get_db)):
+    get_case(db, user, case_id)
+    rows = db.execute(
+        select(CaseParty.id, CaseParty.role, Counterparty.id, Counterparty.name, Counterparty.rut)
+        .join(Counterparty, Counterparty.id == CaseParty.counterparty_id)
+        .where(CaseParty.case_id == case_id).order_by(CaseParty.id))
+    return [{"id": r[0], "role": r[1], "counterparty_id": r[2], "name": r[3], "rut": r[4]} for r in rows]
+
+
+@router.get("/cases/{case_id}/access")
+def list_access(case_id: int, user: User = Depends(require("cases:approve")), db: Session = Depends(get_db)):
+    get_case(db, user, case_id)
+    rows = db.execute(
+        select(User.id, User.full_name, User.email)
+        .join(CaseAccess, CaseAccess.user_id == User.id).where(CaseAccess.case_id == case_id).order_by(User.id))
+    return [{"user_id": r[0], "full_name": r[1], "email": r[2]} for r in rows]
+
+
+@router.delete("/cases/{case_id}/access/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_access(case_id: int, user_id: int, user: User = Depends(require("cases:approve")), db: Session = Depends(get_db)):
+    case = get_case(db, user, case_id)
+    row = db.get(CaseAccess, (case.id, user_id))
+    if row is not None:
+        db.delete(row)
+        audit.record(db, "case.access_revoked", org_id=user.organization_id, actor_id=user.id,
+                     entity="case", entity_id=case.id, detail={"user_id": user_id})
+        db.commit()

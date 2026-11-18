@@ -6,7 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = "postgresql+psycopg://orbit:orbit_dev@localhost:5433/orbit"
+    database_url: str = "postgresql+psycopg://orbit_app:orbit_app_dev@localhost:5433/orbit"
+    migration_database_url: str | None = None
     secret_key: str
     file_key: str
     storage_dir: str = "storage"

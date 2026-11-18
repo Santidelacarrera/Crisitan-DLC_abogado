@@ -1,7 +1,7 @@
 import logging
 import time
 
-from app.core.db import SessionLocal
+from app.core.db import system_session
 from app.modules.calendar.service import generate_reminders
 from app.modules.documents.service import recover_pending
 
@@ -13,7 +13,7 @@ def run_forever() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     while True:
         try:
-            with SessionLocal() as db:
+            with system_session() as db:
                 created = generate_reminders(db)
             if created:
                 log.info("notifications_created=%d", created)

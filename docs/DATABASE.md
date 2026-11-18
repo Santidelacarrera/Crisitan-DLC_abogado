@@ -1,8 +1,9 @@
 # Base de datos
 
 Diagrama generado desde los modelos con `python scripts/er_diagram.py`; no editar a mano.
-Las migraciones estan en `backend/migrations/versions`. Toda tabla de negocio lleva `organization_id`
-(directo o a traves de su expediente) y toda consulta se filtra por organizacion y permisos en la capa de aplicacion.
+Las migraciones estan en `backend/migrations/versions`. Toda tabla de negocio lleva `organization_id` (o hereda de su tabla padre)
+y esta protegida con Row Level Security (migracion 0008): sin organizacion fijada en la transaccion no se ve ninguna fila.
+Ademas, la aplicacion filtra por organizacion y permisos. Las unicas tablas sin RLS son `permissions` y `alembic_version`.
 
 Decisiones relevantes:
 - `document_chunks.tsv` es una columna generada (`to_tsvector('spanish', text)`) con indice GIN: la busqueda es textual.
@@ -193,6 +194,12 @@ erDiagram
         DATETIME created_at
         DATETIME updated_at
     }
+    mfa_backup_codes {
+        INTEGER id PK
+        INTEGER user_id FK
+        VARCHAR code_hash
+        DATETIME used_at
+    }
     notifications {
         INTEGER id PK
         INTEGER organization_id FK
@@ -273,20 +280,20 @@ erDiagram
         DATETIME created_at
         DATETIME updated_at
     }
-    users ||--o{ audit_logs : "actor_id"
     organizations ||--o{ audit_logs : "organization_id"
-    organizations ||--o{ calendar_events : "organization_id"
+    users ||--o{ audit_logs : "actor_id"
     users ||--o{ calendar_events : "created_by_id"
     users ||--o{ calendar_events : "confirmed_by_id"
-    documents ||--o{ calendar_events : "source_document_id"
+    organizations ||--o{ calendar_events : "organization_id"
     legal_cases ||--o{ calendar_events : "case_id"
+    documents ||--o{ calendar_events : "source_document_id"
     users ||--o{ case_access : "user_id"
     legal_cases ||--o{ case_access : "case_id"
-    users ||--o{ case_movements : "created_by_id"
     legal_cases ||--o{ case_movements : "case_id"
+    users ||--o{ case_movements : "created_by_id"
     organizations ||--o{ case_movements : "organization_id"
-    legal_cases ||--o{ case_parties : "case_id"
     counterparties ||--o{ case_parties : "counterparty_id"
+    legal_cases ||--o{ case_parties : "case_id"
     organizations ||--o{ clients : "organization_id"
     organizations ||--o{ counterparties : "organization_id"
     organizations ||--o{ courts : "organization_id"
@@ -295,39 +302,40 @@ erDiagram
     organizations ||--o{ document_extractions : "organization_id"
     documents ||--o{ document_extractions : "document_id"
     users ||--o{ document_extractions : "confirmed_by_id"
-    legal_cases ||--o{ documents : "case_id"
-    users ||--o{ documents : "approved_by_id"
     users ||--o{ documents : "uploaded_by_id"
-    organizations ||--o{ documents : "organization_id"
     legal_cases ||--o{ documents : "suggested_case_id"
-    legal_cases ||--o{ judicial_movements : "case_id"
-    organizations ||--o{ judicial_movements : "organization_id"
+    legal_cases ||--o{ documents : "case_id"
+    organizations ||--o{ documents : "organization_id"
+    users ||--o{ documents : "approved_by_id"
     judicial_snapshots ||--o{ judicial_movements : "first_snapshot_id"
+    organizations ||--o{ judicial_movements : "organization_id"
+    legal_cases ||--o{ judicial_movements : "case_id"
     legal_cases ||--o{ judicial_queries : "case_id"
     organizations ||--o{ judicial_queries : "organization_id"
     users ||--o{ judicial_queries : "user_id"
-    organizations ||--o{ judicial_snapshots : "organization_id"
     legal_cases ||--o{ judicial_snapshots : "case_id"
+    organizations ||--o{ judicial_snapshots : "organization_id"
     judicial_queries ||--o{ judicial_snapshots : "query_id"
+    users ||--o{ legal_cases : "created_by_id"
     users ||--o{ legal_cases : "responsible_user_id"
     courts ||--o{ legal_cases : "court_id"
-    users ||--o{ legal_cases : "created_by_id"
     clients ||--o{ legal_cases : "client_id"
     organizations ||--o{ legal_cases : "organization_id"
+    users ||--o{ mfa_backup_codes : "user_id"
     users ||--o{ notifications : "user_id"
     organizations ||--o{ notifications : "organization_id"
     users ||--o{ password_reset_tokens : "user_id"
     legal_cases ||--o{ private_notes : "case_id"
-    organizations ||--o{ private_notes : "organization_id"
     users ||--o{ private_notes : "owner_id"
+    organizations ||--o{ private_notes : "organization_id"
     permissions ||--o{ role_permissions : "permission_id"
     roles ||--o{ role_permissions : "role_id"
     organizations ||--o{ roles : "organization_id"
     users ||--o{ tasks : "assignee_id"
+    users ||--o{ tasks : "created_by_id"
     legal_cases ||--o{ tasks : "case_id"
     organizations ||--o{ tasks : "organization_id"
-    users ||--o{ tasks : "created_by_id"
-    roles ||--o{ user_roles : "role_id"
     users ||--o{ user_roles : "user_id"
+    roles ||--o{ user_roles : "role_id"
     organizations ||--o{ users : "organization_id"
 ```
