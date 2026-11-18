@@ -8,11 +8,13 @@ Implementado y cubierto por tests:
 - Archivos: tipo detectado por contenido (no por extension), limite 25 MB, deduplicacion SHA-256, cifrado Fernet en reposo, descarga como adjunto, DOCX con defusedxml y limite de tamano.
 - MFA TOTP (secreto cifrado en reposo) con 8 codigos de respaldo de un solo uso guardados como HMAC, cambio y restablecimiento de contrasena que revocan sesiones anteriores (token_version), limite de 30 intentos de login por minuto y por IP (en memoria, un solo nodo).
 - Recuperacion de contrasena: token aleatorio de 256 bits guardado solo como hash, un solo uso, vence en 30 min, una solicitud nueva invalida las anteriores, respuesta identica exista o no la cuenta; requiere SMTP configurado.
-- Auditoria de acciones sensibles, incluidas consultas del asistente.
+- Auditoria de acciones sensibles, incluidas consultas del asistente y versiones de documentos (con cuantas confirmaciones se descartaron).
+- Logs JSON con `request_id`; no registran query strings ni cuerpos. `/api/metrics` solo existe con `METRICS_TOKEN` y expone contadores por ruta (plantilla, no URL real).
+- Pruebas de guardia: solo seis endpoints pueden ser publicos y toda tabla nueva exige RLS.
 - El conector judicial no contiene cliente HTTP ni navegador; no almacena credenciales.
 
 No implementado (no asumir cobertura):
-- Rate limiting distribuido, antivirus, gestor de secretos/KMS (la clave de archivos viene de variable de entorno), rotacion de claves, backups, TLS (se termina en el proxy), CSP.
+- Rate limiting distribuido, antivirus, alertas sobre las metricas, gestor de secretos/KMS (la clave de archivos viene de variable de entorno), rotacion de claves, backups, TLS (se termina en el proxy), CSP.
 - Cumplimiento Ley 19.628 / 21.719 y secreto profesional: requiere revision legal; los controles tecnicos no lo garantizan.
 - Cerrar sesion solo borra las cookies; el token firmado sigue valido hasta expirar o hasta cambiar la contrasena.
 
@@ -23,7 +25,7 @@ Hallazgos corregidos: (1) un codigo TOTP podia reutilizarse dentro de su ventana
 Riesgos aceptados y documentados:
 - Responder `mfa_required` solo tras validar la contrasena confirma que la contrasena es correcta; es el compromiso habitual para poder pedir el segundo factor. Los intentos fallidos de contrasena y de codigo cuentan para el bloqueo.
 - El bloqueo por intentos permite que un tercero bloquee temporalmente una cuenta conociendo su correo (15 min). Se prefirio frente a permitir fuerza bruta.
-- El limite de intentos usa la IP del socket: detras de un proxy inverso todos los usuarios compartirian IP; hay que configurar el proxy para reenviar la IP real y adaptar el limitador antes de desplegar.
+- El limite de intentos usa la IP del socket salvo que se configure `TRUSTED_PROXY_HOPS`: con N proxies de confianza se toma la N-esima entrada desde la derecha de `X-Forwarded-For` (las anteriores las controla el cliente y se ignoran). Sigue siendo en memoria: con varios procesos o nodos hay que moverlo a Redis.
 - Revision hecha por el mismo agente que escribio el codigo: no sustituye una auditoria independiente.
 
 ## Modo LLM (opcional)

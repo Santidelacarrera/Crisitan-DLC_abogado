@@ -1,0 +1,85 @@
+# Despliegue
+
+Guia para una instalacion de un solo servidor (estudio individual o piloto). No hay despliegue SaaS multiempresa
+validado: faltan auditoria externa, politica de retencion y revision legal (ver ROADMAP.md y SECURITY.md).
+
+## Componentes
+
+| Componente | Imagen / comando | Notas |
+|---|---|---|
+| PostgreSQL 16 + pgvector | `pgvector/pgvector:pg16` | Dos roles: propietario (migraciones) y `orbit_app` sin privilegios (la API). |
+| API | `backend/Dockerfile` | Incluye Tesseract con idioma espanol. Puerto 8000. |
+| Worker | misma imagen, `python -m app.workers.reminders` | Recordatorios cada 60 s y reproceso de documentos atascados. |
+| Frontend | `npm run build && npm start` en `frontend/` | Next.js; reenvia `/api` al backend con `BACKEND_URL`. |
+| Proxy inverso | Caddy, nginx u otro | Termina TLS. La aplicacion no sirve HTTPS. |
+| Redis | `redis:7-alpine` | Hoy no lo usa ninguna funcion; reservado para cola y limite de intentos distribuido. |
+
+## Pasos
+
+1. **Base de datos.** Crear el rol de la aplicacion con una contrasena propia (no la de desarrollo):
+   `CREATE ROLE orbit_app LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS;` (ver `infra/db-init/01-app-role.sql`).
+2. **Secretos.** Generar `SECRET_KEY` (32 caracteres o mas) y `FILE_KEY` (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`).
+   Guardar `FILE_KEY` aparte de los respaldos: sin ella los documentos cifrados no se pueden leer.
+3. **Migraciones**, con el propietario: `alembic upgrade head` y `MIGRATION_DATABASE_URL` apuntando a el.
+4. **Primer usuario:** `POST /api/v1/auth/bootstrap` solo funciona mientras no exista ninguna organizacion.
+   Despues crear la cuenta de la secretaria desde la pantalla Usuarios y activar MFA para el abogado.
+5. **Proxy inverso** con TLS y `COOKIE_SECURE=true`. Fijar `TRUSTED_PROXY_HOPS=1` para que el limite de intentos y la
+   auditoria vean la IP real del cliente; con 0 se usa la IP del socket (la del proxy).
+
+Ejemplo de Caddy:
+
+```
+orbit.ejemplo.cl {
+    encode gzip
+    reverse_proxy /api/* api:8000
+    reverse_proxy frontend:3000
+}
+```
+
+## Variables de entorno
+
+Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una variable sin documentarla aqui.
+
+| Variable | Obligatoria | Descripcion |
+|---|---|---|
+| `DATABASE_URL` | Si | Conexion de la API con el rol `orbit_app`. |
+| `MIGRATION_DATABASE_URL` | Para migrar | Conexion del propietario del esquema; si falta se usa `DATABASE_URL` (fallaran las migraciones de RLS). |
+| `SECRET_KEY` | Si | Firma de sesiones y HMAC de codigos de respaldo. Minimo 32 caracteres. |
+| `FILE_KEY` | Si | Clave Fernet que cifra archivos y secretos MFA. Rotarla exige recifrar todo. |
+| `STORAGE_DIR` | No | Carpeta de archivos cifrados (por defecto `storage`). Montar un volumen persistente y respaldarlo. |
+| `MAX_UPLOAD_BYTES` | No | Tamano maximo de carga (25 MB). |
+| `COOKIE_SECURE` | No | `true` en produccion (por defecto `true`). |
+| `SESSION_MINUTES` | No | Duracion de la sesion (480). |
+| `ALLOW_ORG_SIGNUP` | No | Permite registrar mas organizaciones. Dejar en `false` salvo que se opere como SaaS. |
+| `MAX_FAILED_LOGINS` | No | Intentos antes del bloqueo (5). |
+| `LOCKOUT_MINUTES` | No | Duracion del bloqueo (15). |
+| `APP_URL` | Con SMTP | URL publica del frontend, usada en el enlace de recuperacion. |
+| `SMTP_HOST` | No | Activa la recuperacion de contrasena por correo; sin el queda deshabilitada. |
+| `SMTP_PORT` | No | Puerto SMTP con STARTTLS (587). |
+| `SMTP_USER` | No | Usuario SMTP. |
+| `SMTP_PASSWORD` | No | Contrasena SMTP; guardarla como secreto. |
+| `SMTP_FROM` | No | Remitente. |
+| `RESET_TOKEN_MINUTES` | No | Vigencia del enlace de recuperacion (30). |
+| `OCR_LANG` | No | Idioma de Tesseract (`spa`). |
+| `STUCK_MINUTES` | No | Minutos antes de que el worker reprocese un documento atascado (5). |
+| `TRUSTED_PROXY_HOPS` | Tras proxy | Numero de proxies de confianza delante de la API (0). |
+| `METRICS_TOKEN` | No | Habilita `/api/metrics` (Prometheus) con `Authorization: Bearer <token>`; sin el responde 404. |
+| `LLM_ENABLED` | No | Activa el asistente con modelo de lenguaje. Lee la seccion de SECURITY.md antes. |
+| `ANTHROPIC_API_KEY` | Con LLM | Clave del proveedor; guardarla como secreto. |
+| `LLM_MODEL` | No | Modelo a usar. |
+| `LLM_MAX_TOOL_ROUNDS` | No | Maximo de rondas de herramientas por pregunta (4). |
+
+## Operacion
+
+- **Salud:** `GET /api/health`. **Metricas:** `/api/metrics` con token. **Logs:** JSON por linea en la salida estandar, con
+  `request_id` (tambien se devuelve en `X-Request-ID`), ruta, estado, duracion e IP; nunca incluyen query strings ni cuerpos.
+- **Respaldos:** `BACKUP_PASSPHRASE=... infra/backup/backup.sh` (base de datos y archivos, cifrados con GPG AES256 y
+  manifiesto sha256). Verificar periodicamente con `infra/backup/verify-restore.sh`, que restaura en una base temporal y
+  compara filas por tabla. Programar el respaldo y copiarlo fuera del servidor; el script no lo programa.
+- **Actualizar:** construir imagenes nuevas, correr `alembic upgrade head` con el propietario y reiniciar API y worker.
+
+## Antes de usarlo con datos reales
+
+Lista minima, no exhaustiva: contrasenas y claves propias, TLS, `COOKIE_SECURE=true`, MFA activo para el abogado,
+respaldos probados, `ALLOW_ORG_SIGNUP=false`, `LLM_ENABLED=false` salvo decision informada, revision legal del tratamiento
+de datos (Ley 19.628 y 21.719, secreto profesional) y una auditoria de seguridad independiente.

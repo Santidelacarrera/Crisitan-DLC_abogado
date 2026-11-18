@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, errorText, type EventRow } from "@/lib/api";
 import { can, useMe } from "@/components/Shell";
 import { Badge, ErrorBox, PageTitle } from "@/components/ui";
+import { DAY_MS, rangeFor, type View } from "@/lib/calendar";
 import { useLoad } from "@/lib/use-load";
 
 type Task = { id: number; title: string; due_at: string | null; done: boolean };
@@ -12,15 +13,17 @@ export default function CalendarPage() {
   const me = useMe();
   const isLawyer = can(me, "cases:approve");
   const [days, setDays] = useState(30);
-  const [view, setView] = useState<"list" | "month">("list");
-  const [monthOffset, setMonthOffset] = useState(0);
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth() + monthOffset, 1);
+  const [view, setView] = useState<View>("list");
+  const [offset, setOffset] = useState(0);
+  const { start: rangeStart, end: rangeEnd } = rangeFor(view, offset, days);
   const events = useLoad(() => {
-    const start = view === "month" ? monthStart : new Date();
-    const end = view === "month" ? new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 1) : new Date(Date.now() + days * 86400000);
-    return api<EventRow[]>(`/events?start=${start.toISOString()}&end=${end.toISOString()}&include_suggested=true`);
+    return api<EventRow[]>(`/events?start=${rangeStart.toISOString()}&end=${rangeEnd.toISOString()}&include_suggested=true`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [days, view, monthOffset]);
+  }, [days, view, offset]);
+  const changeView = (next: View) => {
+    setView(next);
+    setOffset(0);
+  };
   const tasks = useLoad(() => api<Task[]>("/tasks"));
   const [form, setForm] = useState({ kind: "reunion", title: "", starts_at: "" });
   const [taskTitle, setTaskTitle] = useState("");
@@ -60,19 +63,23 @@ export default function CalendarPage() {
             <button className="btn">Agregar</button>
           </form>
           <div className="mb-2 flex flex-wrap gap-2 text-sm">
-            <button className={view === "list" ? "btn" : "btn-ghost"} onClick={() => setView("list")}>Lista</button>
-            <button className={view === "month" ? "btn" : "btn-ghost"} onClick={() => setView("month")}>Mes</button>
+            {(["list", "day", "week", "month"] as const).map((v) => (
+              <button key={v} className={view === v ? "btn" : "btn-ghost"} onClick={() => changeView(v)}>
+                {{ list: "Lista", day: "Dia", week: "Semana", month: "Mes" }[v]}
+              </button>
+            ))}
             {view === "list" ? [7, 30, 90].map((d) => (
               <button key={d} className={d === days ? "btn" : "btn-ghost"} onClick={() => setDays(d)}>{d} dias</button>
             )) : (
               <>
-                <button className="btn-ghost" onClick={() => setMonthOffset(monthOffset - 1)}>&lt;</button>
-                <span className="px-2 py-2 font-medium">{monthStart.toLocaleDateString("es-CL", { month: "long", year: "numeric" })}</span>
-                <button className="btn-ghost" onClick={() => setMonthOffset(monthOffset + 1)}>&gt;</button>
+                <button className="btn-ghost" aria-label="Anterior" onClick={() => setOffset(offset - 1)}>&lt;</button>
+                <span className="px-2 py-2 font-medium">{rangeLabel(view, rangeStart, rangeEnd)}</span>
+                <button className="btn-ghost" aria-label="Siguiente" onClick={() => setOffset(offset + 1)}>&gt;</button>
               </>
             )}
           </div>
-          {view === "month" && <MonthGrid month={monthStart} events={events.data ?? []} />}
+          {view === "month" && <MonthGrid month={rangeStart} events={events.data ?? []} />}
+          {(view === "day" || view === "week") && <Agenda start={rangeStart} days={view === "day" ? 1 : 7} events={events.data ?? []} />}
           {view === "list" && <div className="card divide-y p-0">
             {events.data?.map((e) => (
               <div key={e.id} className="flex items-center justify-between px-3 py-2 text-sm">
@@ -151,6 +158,33 @@ function MonthGrid({ month, events }: { month: Date; events: EventRow[] }) {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+function rangeLabel(view: View, start: Date, end: Date): string {
+  if (view === "month") return start.toLocaleDateString("es-CL", { month: "long", year: "numeric" });
+  if (view === "day") return start.toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long" });
+  const last = new Date(end.getTime() - DAY_MS);
+  return `${start.toLocaleDateString("es-CL", { day: "numeric", month: "short" })} - ${last.toLocaleDateString("es-CL", { day: "numeric", month: "short" })}`;
+}
+
+function Agenda({ start, days, events }: { start: Date; days: number; events: EventRow[] }) {
+  const columns = Array.from({ length: days }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+  const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+  return (
+    <div className={`card grid gap-px bg-slate-200 p-0 ${days === 1 ? "" : "md:grid-cols-7"}`}>
+      {columns.map((day) => (
+        <div key={day.toISOString()} className="min-h-32 bg-white p-2 text-xs">
+          <div className="mb-1 font-semibold capitalize text-slate-600">{day.toLocaleDateString("es-CL", { weekday: "short", day: "numeric" })}</div>
+          {events.filter((e) => sameDay(new Date(e.starts_at), day)).map((e) => (
+            <div key={e.id} className={`mb-1 rounded px-1 py-0.5 ${e.status === "suggested" ? "bg-amber-100 text-amber-900" : "bg-sky-100 text-sky-900"}`}>
+              {!e.all_day && <span className="font-medium">{new Date(e.starts_at).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })} </span>}
+              {e.title}
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

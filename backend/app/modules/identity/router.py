@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.db import get_db, system_db, utcnow
 from app.core.mail import Mailer, get_mailer
+from app.core.net import client_ip
 from app.core.ratelimit import limit
 from app.core.security import (
     create_session_token, encrypt_secret, hash_password, new_csrf_token, verify_password,
@@ -45,7 +46,7 @@ def to_out(user: User) -> UserOut:
 
 
 def _ip(request: Request) -> str | None:
-    return request.client.host if request.client else None
+    return client_ip(request)
 
 
 def _start_session(response: Response, user: User) -> None:

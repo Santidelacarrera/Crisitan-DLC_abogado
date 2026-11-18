@@ -44,4 +44,4 @@ Variables opcionales en `backend/.env`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `
 Documentacion de la API: `/api/docs`. Primer usuario: `POST /api/v1/auth/bootstrap` (solo mientras no exista ninguna organizacion).
 
 ## Documentos
-[ARCHITECTURE](docs/ARCHITECTURE.md), [JUDICIAL_INTEGRATION](docs/JUDICIAL_INTEGRATION.md), [DATABASE](docs/DATABASE.md), [SECURITY](docs/SECURITY.md), [ROADMAP](ROADMAP.md).
+[ARCHITECTURE](docs/ARCHITECTURE.md), [JUDICIAL_INTEGRATION](docs/JUDICIAL_INTEGRATION.md), [DEPLOYMENT](docs/DEPLOYMENT.md), [API](docs/API.md), [DATABASE](docs/DATABASE.md), [DOCUMENT_PROCESSING](docs/DOCUMENT_PROCESSING.md), [AI_RAG](docs/AI_RAG.md), [SECURITY](docs/SECURITY.md), [CONTRIBUTING](CONTRIBUTING.md), [ROADMAP](ROADMAP.md).

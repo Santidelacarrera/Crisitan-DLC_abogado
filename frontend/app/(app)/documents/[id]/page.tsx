@@ -3,6 +3,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { api, errorText, type CaseRow, type DocumentRow, type Extraction, type Page } from "@/lib/api";
 import { can, useMe } from "@/components/Shell";
+import DocumentVersions from "@/components/DocumentVersions";
 import { Badge, ErrorBox, PageTitle } from "@/components/ui";
 import { useLoad } from "@/lib/use-load";
 
@@ -46,6 +47,8 @@ export default function DocumentReview() {
         )}
         <a className="text-brand underline" href={`/api/v1/documents/${d.id}/file`}>Descargar original</a>
       </div>
+
+      <DocumentVersions documentId={d.id} approved={d.status === "approved"} onChanged={doc.reload} />
 
       <div className="card mb-4 overflow-x-auto p-0">
         <table className="w-full">

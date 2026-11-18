@@ -12,7 +12,7 @@ from app.modules.audit import service as audit
 from app.modules.cases.models import LegalCase
 from app.modules.cases.router import get_case, visible_cases
 from app.modules.documents import service, text as doctext
-from app.modules.documents.models import Document, DocumentChunk, DocumentExtraction
+from app.modules.documents.models import Document, DocumentChunk, DocumentExtraction, DocumentVersion
 from app.modules.documents.storage import storage
 from app.modules.identity.deps import require
 from app.modules.identity.models import User
@@ -59,11 +59,7 @@ def _extraction_out(e: DocumentExtraction) -> dict:
     }
 
 
-@router.post("/documents", status_code=status.HTTP_201_CREATED)
-async def upload_document(
-    background: BackgroundTasks, file: UploadFile = File(...),
-    user: User = Depends(require("documents:upload")), db: Session = Depends(get_db),
-):
+async def _read_upload(file: UploadFile) -> tuple[bytes, str, str]:
     data = await file.read(settings.max_upload_bytes + 1)
     if len(data) > settings.max_upload_bytes:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "file_too_large")
@@ -73,21 +69,39 @@ async def upload_document(
         mime = doctext.detect_mime(data)
     except doctext.UnsupportedFile as exc:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc))
+    return data, mime, service.sha256(data)
 
-    digest = service.sha256(data)
-    existing = db.scalar(select(Document.id).where(
-        Document.organization_id == user.organization_id, Document.sha256 == digest))
+
+def _safe_name(file: UploadFile) -> str:
+    # Nombre solo informativo: la ruta de almacenamiento nunca deriva de el.
+    return (file.filename or "documento").replace("\\", "/").split("/")[-1][:255]
+
+
+def _reject_duplicate(db: Session, user: User, digest: str) -> None:
+    existing = db.scalar(select(DocumentVersion.document_id).where(
+        DocumentVersion.organization_id == user.organization_id, DocumentVersion.sha256 == digest))
     if existing:
         raise HTTPException(status.HTTP_409_CONFLICT, {"error": "duplicate", "document_id": existing})
 
+
+@router.post("/documents", status_code=status.HTTP_201_CREATED)
+async def upload_document(
+    background: BackgroundTasks, file: UploadFile = File(...),
+    user: User = Depends(require("documents:upload")), db: Session = Depends(get_db),
+):
+    data, mime, digest = await _read_upload(file)
+    _reject_duplicate(db, user, digest)
     key = f"{user.organization_id}/{digest}"
     storage.put(key, data)
-    # Nombre solo informativo: la ruta de almacenamiento nunca deriva de el.
-    name = (file.filename or "documento").replace("\\", "/").split("/")[-1][:255]
+    name = _safe_name(file)
     doc = Document(organization_id=user.organization_id, filename=name, mime=mime, size=len(data),
                    sha256=digest, storage_key=key, uploaded_by_id=user.id)
     db.add(doc)
     try:
+        db.flush()
+        db.add(DocumentVersion(organization_id=user.organization_id, document_id=doc.id, number=1,
+                               filename=name, mime=mime, size=len(data), sha256=digest, storage_key=key,
+                               uploaded_by_id=user.id))
         db.flush()
     except IntegrityError:
         db.rollback()
@@ -97,6 +111,57 @@ async def upload_document(
     db.commit()
     background.add_task(service.process_document, doc.id)
     return _doc_out(doc)
+
+
+@router.post("/documents/{document_id}/versions", status_code=status.HTTP_201_CREATED)
+async def add_version(
+    document_id: int, background: BackgroundTasks, file: UploadFile = File(...),
+    user: User = Depends(require("documents:upload")), db: Session = Depends(get_db),
+):
+    """Reemplaza el contenido vigente conservando las versiones anteriores.
+
+    Los datos extraidos y confirmados pertenecian al texto anterior, asi que se descartan y el documento
+    vuelve a revision; si estaba aprobado deja de ser buscable hasta que el abogado lo apruebe otra vez.
+    """
+    doc = _get_document(db, user, document_id)
+    if doc.status == "approved" and "documents:approve" not in user.permission_codes:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
+    data, mime, digest = await _read_upload(file)
+    _reject_duplicate(db, user, digest)
+    number = (db.scalar(select(func.max(DocumentVersion.number)).where(DocumentVersion.document_id == doc.id)) or 0) + 1
+    key = f"{user.organization_id}/{digest}"
+    storage.put(key, data)
+    name = _safe_name(file)
+    discarded = db.scalar(select(func.count()).select_from(DocumentExtraction).where(
+        DocumentExtraction.document_id == doc.id, DocumentExtraction.status == "confirmed"))
+    was_approved = doc.status == "approved"
+    db.add(DocumentVersion(organization_id=user.organization_id, document_id=doc.id, number=number,
+                           filename=name, mime=mime, size=len(data), sha256=digest, storage_key=key,
+                           uploaded_by_id=user.id))
+    doc.filename, doc.mime, doc.size, doc.sha256, doc.storage_key = name, mime, len(data), digest, key
+    doc.status, doc.status_detail, doc.page_count = "uploaded", None, None
+    doc.approved_by_id = doc.approved_at = None
+    doc.suggested_case_id = None
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, {"error": "duplicate"})
+    audit.record(db, "document.version_added", org_id=user.organization_id, actor_id=user.id,
+                 entity="document", entity_id=doc.id,
+                 detail={"version": number, "was_approved": was_approved, "confirmed_extractions_discarded": discarded})
+    db.commit()
+    background.add_task(service.process_document, doc.id)
+    return {**_doc_out(doc), "version": number}
+
+
+@router.get("/documents/{document_id}/versions")
+def list_versions(document_id: int, user: User = Depends(require("cases:read")), db: Session = Depends(get_db)):
+    doc = _get_document(db, user, document_id)
+    rows = db.scalars(select(DocumentVersion).where(DocumentVersion.document_id == doc.id)
+                      .order_by(DocumentVersion.number.desc()))
+    return [{"number": v.number, "filename": v.filename, "mime": v.mime, "size": v.size,
+             "sha256": v.sha256, "uploaded_by_id": v.uploaded_by_id, "created_at": v.created_at} for v in rows]
 
 
 @router.get("/documents")
@@ -119,16 +184,27 @@ def read_document(document_id: int, user: User = Depends(require("cases:read")),
     doc = _get_document(db, user, document_id)
     extractions = db.scalars(select(DocumentExtraction).where(DocumentExtraction.document_id == doc.id)
                              .order_by(DocumentExtraction.id))
-    return {**_doc_out(doc), "extractions": [_extraction_out(e) for e in extractions]}
+    version = db.scalar(select(func.max(DocumentVersion.number)).where(DocumentVersion.document_id == doc.id))
+    return {**_doc_out(doc), "version": version, "extractions": [_extraction_out(e) for e in extractions]}
 
 
 @router.get("/documents/{document_id}/file")
-def download_document(document_id: int, user: User = Depends(require("cases:read")), db: Session = Depends(get_db)):
+def download_document(
+    document_id: int, version: int | None = None,
+    user: User = Depends(require("cases:read")), db: Session = Depends(get_db),
+):
     doc = _get_document(db, user, document_id)
+    key = doc.storage_key
+    if version is not None:
+        chosen = db.scalar(select(DocumentVersion).where(
+            DocumentVersion.document_id == doc.id, DocumentVersion.number == version))
+        if chosen is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
+        key = chosen.storage_key
     audit.record(db, "document.downloaded", org_id=user.organization_id, actor_id=user.id,
-                 entity="document", entity_id=doc.id)
+                 entity="document", entity_id=doc.id, detail={"version": version})
     db.commit()
-    return Response(storage.get(doc.storage_key), media_type="application/octet-stream",
+    return Response(storage.get(key), media_type="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="document-{doc.id}"',
                              "X-Content-Type-Options": "nosniff"})
 

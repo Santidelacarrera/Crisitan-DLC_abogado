@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     llm_model: str = "claude-sonnet-5-5"
     llm_max_tool_rounds: int = 4
     stuck_minutes: int = 5
+    trusted_proxy_hops: int = 0
+    metrics_token: str | None = None
     max_failed_logins: int = 5
     lockout_minutes: int = 15
 
