@@ -52,4 +52,6 @@ class Notification(Base):
     entity: Mapped[str | None] = mapped_column(String(32))
     entity_id: Mapped[int | None]
     read: Mapped[bool] = mapped_column(Boolean, default=False)
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

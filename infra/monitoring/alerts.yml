@@ -1,0 +1,47 @@
+groups:
+  - name: orbit
+    rules:
+      - alert: OrbitApiDown
+        expr: up{job="orbit-api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "La API de ORBIT no responde a Prometheus"
+
+      - alert: OrbitHighErrorRate
+        expr: |
+          sum(rate(orbit_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(orbit_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Mas del 5 % de las peticiones terminan en error 5xx"
+
+      - alert: OrbitSlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(orbit_http_request_seconds_bucket[5m]))) > 2
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "El percentil 95 de latencia supera 2 s"
+
+      - alert: OrbitLoginFailuresSpike
+        expr: sum(rate(orbit_http_requests_total{route="/api/v1/auth/login", status="401"}[5m])) > 1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Muchos inicios de sesion fallidos: posible fuerza bruta"
+
+      - alert: OrbitRateLimiting
+        expr: sum(rate(orbit_http_requests_total{status="429"}[5m])) > 0.5
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "El limite de intentos esta bloqueando trafico de forma sostenida"
+
+      - alert: OrbitDocumentQueueStalled
+        expr: orbit_documents_oldest_pending_seconds > 600
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Hay documentos esperando mas de 10 minutos: el worker esta detenido o fallando"

@@ -6,13 +6,16 @@ import time
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
+from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.core.net import client_ip
 
 REQUESTS = Counter("orbit_http_requests_total", "Peticiones HTTP", ["method", "route", "status"])
 LATENCY = Histogram("orbit_http_request_seconds", "Latencia HTTP", ["route"])
+DOCS_PENDING = Gauge("orbit_documents_pending", "Documentos esperando procesamiento")
+DOCS_OLDEST_PENDING = Gauge("orbit_documents_oldest_pending_seconds", "Antiguedad del documento pendiente mas viejo")
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 access_log = logging.getLogger("orbit.access")
 
@@ -81,4 +84,21 @@ def metrics(request: Request) -> Response:
     supplied = request.headers.get("authorization", "").removeprefix("Bearer ")
     if not hmac.compare_digest(supplied.encode(), token.encode()):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED)
+    _refresh_queue_gauges()
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+def _refresh_queue_gauges() -> None:
+    # Si el worker se detiene, esta antiguedad crece y dispara la alerta; si la base falla, no se rompe el endpoint.
+    from app.core.db import system_session, utcnow
+    from app.modules.documents.models import Document
+
+    try:
+        with system_session() as db:
+            count, oldest = db.execute(
+                select(func.count(), func.min(Document.updated_at)).where(
+                    Document.status.in_(("uploaded", "processing")))).one()
+    except Exception:
+        return
+    DOCS_PENDING.set(count)
+    DOCS_OLDEST_PENDING.set((utcnow() - oldest).total_seconds() if oldest else 0)

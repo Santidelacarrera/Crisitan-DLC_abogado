@@ -1,0 +1,73 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: api caida durante mas de dos minutos
+    interval: 1m
+    input_series:
+      - series: 'up{job="orbit-api"}'
+        values: '1 1 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: OrbitApiDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OrbitApiDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: orbit-api}
+            exp_annotations: {summary: "La API de ORBIT no responde a Prometheus"}
+
+  - name: tasa de errores 5xx sostenida
+    interval: 1m
+    input_series:
+      - series: 'orbit_http_requests_total{status="200", route="/x"}'
+        values: '0+90x15'
+      - series: 'orbit_http_requests_total{status="500", route="/x"}'
+        values: '0+10x15'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: OrbitHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Mas del 5 % de las peticiones terminan en error 5xx"}
+
+  - name: errores ocasionales no alertan
+    interval: 1m
+    input_series:
+      - series: 'orbit_http_requests_total{status="200", route="/x"}'
+        values: '0+99x15'
+      - series: 'orbit_http_requests_total{status="500", route="/x"}'
+        values: '0+1x15'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: OrbitHighErrorRate
+        exp_alerts: []
+
+  - name: cola de documentos detenida
+    interval: 1m
+    input_series:
+      - series: 'orbit_documents_oldest_pending_seconds'
+        values: '0 30 700 800 900 1000 1100 1200'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: OrbitDocumentQueueStalled
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: OrbitDocumentQueueStalled
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Hay documentos esperando mas de 10 minutos: el worker esta detenido o fallando"}
+
+  - name: fuerza bruta de login
+    interval: 1m
+    input_series:
+      - series: 'orbit_http_requests_total{route="/api/v1/auth/login", status="401"}'
+        values: '0+120x12'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OrbitLoginFailuresSpike
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Muchos inicios de sesion fallidos: posible fuerza bruta"}

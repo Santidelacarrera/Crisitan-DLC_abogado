@@ -27,7 +27,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   return data as T;
 }
 
-export type Me = { id: number; email: string; full_name: string; roles: string[]; permissions: string[]; mfa_enabled: boolean };
+export type Me = { id: number; email: string; full_name: string; roles: string[]; permissions: string[]; mfa_enabled: boolean; email_notifications: boolean };
 export type Page<T> = { total: number; items: T[] };
 export type CaseRow = {
   id: number; name: string; client_id: number; materia: string | null; rol: string | null; rit: string | null;

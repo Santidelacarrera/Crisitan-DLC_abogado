@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     migration_database_url: str | None = None
     secret_key: str
     file_key: str
+    file_key_previous: str | None = None
     storage_dir: str = "storage"
     max_upload_bytes: int = 25 * 1024 * 1024
     cookie_secure: bool = True
@@ -22,13 +23,18 @@ class Settings(BaseSettings):
     smtp_password: str | None = None
     smtp_from: str = "no-reply@orbit.local"
     reset_token_minutes: int = 30
+    notify_email: bool = False
     ocr_lang: str = "spa"
     llm_enabled: bool = False
     anthropic_api_key: str | None = None
     llm_model: str = "claude-sonnet-5-5"
     llm_max_tool_rounds: int = 4
     stuck_minutes: int = 5
+    process_inline: bool = True
+    clamav_host: str | None = None
+    clamav_port: int = 3310
     trusted_proxy_hops: int = 0
+    redis_url: str | None = None
     metrics_token: str | None = None
     max_failed_logins: int = 5
     lockout_minutes: int = 15
@@ -45,6 +51,18 @@ class Settings(BaseSettings):
     def valid_fernet_key(cls, v: str) -> str:
         Fernet(v.encode())
         return v
+
+    @field_validator("file_key_previous")
+    @classmethod
+    def valid_previous_keys(cls, v: str | None) -> str | None:
+        for key in (v or "").split(","):
+            if key.strip():
+                Fernet(key.strip().encode())
+        return v
+
+    @property
+    def previous_file_keys(self) -> list[str]:
+        return [k.strip() for k in (self.file_key_previous or "").split(",") if k.strip()]
 
 
 settings = Settings()

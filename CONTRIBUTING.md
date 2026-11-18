@@ -27,6 +27,7 @@ cd ..\frontend; npm run typecheck; npm test; npm run build
   `docs/DATABASE.md` (`scripts/er_diagram.py`). Si no, `test_rls.py` y `test_docs.py` fallan.
 - **Endpoint nuevo:** declara su permiso con `require("...")`; regenera `docs/API.md` (`scripts/api_doc.py`). Un endpoint sin
   sesion solo puede agregarse a la lista de publicos de `tests/test_docs.py`, de forma explicita.
+- **Cambios en recuperacion o en el enrutador del asistente:** corre `pytest tests/test_evals.py -s` y mira el informe; si mejora una pregunta dificil, muevela al conjunto principal.
 - **Variable de entorno nueva:** documentala en `docs/DEPLOYMENT.md`.
 - **Migraciones:** nunca editar una ya aplicada; agregar una nueva. Probar con datos existentes (ver el patron de la 0010).
 - **Datos de prueba:** solo ficticios. Nada de informacion real de clientes ni credenciales.

@@ -72,3 +72,25 @@ def test_metrics_endpoint_is_off_without_token_and_protected_with_it(client, mon
     ok = client.get("/api/metrics", headers={"authorization": "Bearer token-de-metricas-largo-123"})
     assert ok.status_code == 200 and "orbit_http_requests_total" in ok.text
     assert "dato" not in ok.text.lower().replace("orbit_http", "")
+
+
+def test_queue_gauges_report_pending_documents_and_their_age(client, monkeypatch):
+    from tests.test_documents import RESOLUCION, make_pdf, upload
+
+    monkeypatch.setattr(settings, "metrics_token", "token-de-metricas-largo-123")
+    monkeypatch.setattr(settings, "process_inline", False)
+    bootstrap(client)
+    login(client)
+    headers = {"authorization": "Bearer token-de-metricas-largo-123"}
+
+    def gauge(name: str) -> float:
+        text = client.get("/api/metrics", headers=headers).text
+        return float(next(l for l in text.splitlines() if l.startswith(name + " ")).split()[1])
+
+    assert gauge("orbit_documents_pending") == 0 and gauge("orbit_documents_oldest_pending_seconds") == 0
+    upload(client, make_pdf(RESOLUCION))
+    assert gauge("orbit_documents_pending") == 1 and gauge("orbit_documents_oldest_pending_seconds") >= 0
+    from app.modules.documents.service import process_queue
+
+    process_queue()
+    assert gauge("orbit_documents_pending") == 0

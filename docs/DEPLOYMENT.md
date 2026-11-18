@@ -9,10 +9,12 @@ validado: faltan auditoria externa, politica de retencion y revision legal (ver 
 |---|---|---|
 | PostgreSQL 16 + pgvector | `pgvector/pgvector:pg16` | Dos roles: propietario (migraciones) y `orbit_app` sin privilegios (la API). |
 | API | `backend/Dockerfile` | Incluye Tesseract con idioma espanol. Puerto 8000. |
-| Worker | misma imagen, `python -m app.workers.reminders` | Recordatorios cada 60 s y reproceso de documentos atascados. |
+| Worker | misma imagen, `python -m app.workers.reminders` | Cola de documentos cada 3 s; recordatorios y reproceso de atascados cada 60 s. |
 | Frontend | `npm run build && npm start` en `frontend/` | Next.js; reenvia `/api` al backend con `BACKEND_URL`. |
 | Proxy inverso | Caddy, nginx u otro | Termina TLS. La aplicacion no sirve HTTPS. |
-| Redis | `redis:7-alpine` | Hoy no lo usa ninguna funcion; reservado para cola y limite de intentos distribuido. |
+| ClamAV (opcional) | `clamav/clamav:1.5` (perfil `av`) | Escanea cada carga. Tarda unos minutos en descargar firmas la primera vez. |
+| Prometheus (opcional) | `prom/prometheus` (perfil `monitoring`) | Usa `infra/monitoring/`: scrape de `/api/metrics` y 6 alertas (API caida, errores 5xx, latencia, fuerza bruta, limite de intentos, cola de documentos detenida). Conectar un Alertmanager para recibirlas. |
+| Redis | `redis:7-alpine` | Limite de intentos compartido (`REDIS_URL`). Opcional con un solo proceso. |
 
 ## Pasos
 
@@ -20,6 +22,8 @@ validado: faltan auditoria externa, politica de retencion y revision legal (ver 
    `CREATE ROLE orbit_app LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS;` (ver `infra/db-init/01-app-role.sql`).
 2. **Secretos.** Generar `SECRET_KEY` (32 caracteres o mas) y `FILE_KEY` (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`).
    Guardar `FILE_KEY` aparte de los respaldos: sin ella los documentos cifrados no se pueden leer.
+   **Rotacion:** define `FILE_KEY` con la clave nueva y `FILE_KEY_PREVIOUS` con la anterior, haz un respaldo, ejecuta
+   `PYTHONPATH=. python scripts/rotate_file_key.py` (acepta `--dry-run`) y, cuando confirme que todo se abre solo con la nueva, quita `FILE_KEY_PREVIOUS`.
 3. **Migraciones**, con el propietario: `alembic upgrade head` y `MIGRATION_DATABASE_URL` apuntando a el.
 4. **Primer usuario:** `POST /api/v1/auth/bootstrap` solo funciona mientras no exista ninguna organizacion.
    Despues crear la cuenta de la secretaria desde la pantalla Usuarios y activar MFA para el abogado.
@@ -45,7 +49,11 @@ Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una
 | `DATABASE_URL` | Si | Conexion de la API con el rol `orbit_app`. |
 | `MIGRATION_DATABASE_URL` | Para migrar | Conexion del propietario del esquema; si falta se usa `DATABASE_URL` (fallaran las migraciones de RLS). |
 | `SECRET_KEY` | Si | Firma de sesiones y HMAC de codigos de respaldo. Minimo 32 caracteres. |
-| `FILE_KEY` | Si | Clave Fernet que cifra archivos y secretos MFA. Rotarla exige recifrar todo. |
+| `FILE_KEY` | Si | Clave Fernet que cifra archivos y secretos MFA. Ver el procedimiento de rotacion. |
+| `FILE_KEY_PREVIOUS` | Durante rotacion | Claves anteriores separadas por comas, solo para descifrar mientras corre `scripts/rotate_file_key.py`. Quitarla al terminar. |
+| `CLAMAV_HOST` | No | Activa el escaneo antivirus de cada carga con clamd. Con el configurado, un escaner caido rechaza la carga (503) en lugar de aceptarla sin revisar. |
+| `CLAMAV_PORT` | No | Puerto de clamd (3310). |
+| `PROCESS_INLINE` | No | `true` (por defecto): la API procesa el documento tras subirlo. `false`: solo el worker lo hace (recomendado en produccion; el worker reclama documentos con `FOR UPDATE SKIP LOCKED`, asi que puede haber varios). |
 | `STORAGE_DIR` | No | Carpeta de archivos cifrados (por defecto `storage`). Montar un volumen persistente y respaldarlo. |
 | `MAX_UPLOAD_BYTES` | No | Tamano maximo de carga (25 MB). |
 | `COOKIE_SECURE` | No | `true` en produccion (por defecto `true`). |
@@ -59,9 +67,11 @@ Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una
 | `SMTP_USER` | No | Usuario SMTP. |
 | `SMTP_PASSWORD` | No | Contrasena SMTP; guardarla como secreto. |
 | `SMTP_FROM` | No | Remitente. |
+| `NOTIFY_EMAIL` | No | Con SMTP configurado, el worker envia a cada usuario un correo con la cantidad de notificaciones sin leer (sin titulos ni datos de expedientes). Cada usuario puede desactivarlo en Mi cuenta. |
 | `RESET_TOKEN_MINUTES` | No | Vigencia del enlace de recuperacion (30). |
 | `OCR_LANG` | No | Idioma de Tesseract (`spa`). |
 | `STUCK_MINUTES` | No | Minutos antes de que el worker reprocese un documento atascado (5). |
+| `REDIS_URL` | No | Comparte el limite de intentos entre procesos y nodos (`redis://host:6379/0`). Sin ella el limite es local a cada proceso; si Redis falla se usa el local. |
 | `TRUSTED_PROXY_HOPS` | Tras proxy | Numero de proxies de confianza delante de la API (0). |
 | `METRICS_TOKEN` | No | Habilita `/api/metrics` (Prometheus) con `Authorization: Bearer <token>`; sin el responde 404. |
 | `LLM_ENABLED` | No | Activa el asistente con modelo de lenguaje. Lee la seccion de SECURITY.md antes. |
@@ -76,6 +86,11 @@ Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una
 - **Respaldos:** `BACKUP_PASSPHRASE=... infra/backup/backup.sh` (base de datos y archivos, cifrados con GPG AES256 y
   manifiesto sha256). Verificar periodicamente con `infra/backup/verify-restore.sh`, que restaura en una base temporal y
   compara filas por tabla. Programar el respaldo y copiarlo fuera del servidor; el script no lo programa.
+- **Programar el respaldo:** el script no se programa solo. Ejemplo con cron (diario 03:00, conserva 30 dias):
+  `0 3 * * * cd /opt/orbit && BACKUP_PASSPHRASE="$(cat /etc/orbit/backup.pass)" KEEP_DAYS=30 infra/backup/backup.sh /var/backups/orbit`.
+  La purga ocurre solo despues de crear y verificar el respaldo nuevo y solo toca archivos con el patron de respaldos.
+  Copiarlo fuera del servidor (por ejemplo `rclone sync /var/backups/orbit remoto:orbit`; no probado aqui) y verificar la restauracion con `verify-restore.sh` periodicamente.
+- **Alertas:** `promtool check config` y `promtool test rules infra/monitoring/alerts.test.yml` validan la configuracion y simulan cada alerta.
 - **Actualizar:** construir imagenes nuevas, correr `alembic upgrade head` con el propietario y reiniciar API y worker.
 
 ## Antes de usarlo con datos reales

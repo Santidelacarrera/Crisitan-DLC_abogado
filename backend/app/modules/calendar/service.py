@@ -1,11 +1,13 @@
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.db import utcnow
 from app.modules.calendar.models import CalendarEvent, Notification, Task
 from app.modules.cases.models import LegalCase
+from app.modules.identity.models import User
 
 
 def _notify(db: Session, org_id: int, user_id: int, kind: str, message: str, entity: str, entity_id: int) -> bool:
@@ -40,3 +42,31 @@ def generate_reminders(db: Session) -> int:
                            f"Tarea vencida: {t.title}", "task", t.id)
     db.commit()
     return created
+
+
+def send_email_digests(db: Session, mailer) -> int:
+    """Un correo por usuario con la cantidad de notificaciones sin leer. No incluye titulos ni datos de
+    expedientes: el correo viaja por canales que el estudio no controla."""
+    now = utcnow()
+    since = now - timedelta(days=1)
+    rows = db.execute(
+        select(Notification.user_id, func.count())
+        .join(User, User.id == Notification.user_id)
+        .where(Notification.emailed_at.is_(None), Notification.read.is_(False), Notification.created_at > since,
+               User.is_active.is_(True), User.email_notifications.is_(True))
+        .group_by(Notification.user_id)).all()
+    sent = 0
+    for user_id, count in rows:
+        user = db.get(User, user_id)
+        try:
+            mailer.send(user.email, "ORBIT LEGAL: tienes notificaciones nuevas",
+                        f"Tienes {count} notificacion(es) sin leer. Ingresa a {settings.app_url}/notifications para verlas.")
+        except Exception:
+            # Sin marcar: se reintenta en el siguiente ciclo.
+            continue
+        for n in db.scalars(select(Notification).where(
+                Notification.user_id == user_id, Notification.emailed_at.is_(None))):
+            n.emailed_at = now
+        sent += 1
+    db.commit()
+    return sent

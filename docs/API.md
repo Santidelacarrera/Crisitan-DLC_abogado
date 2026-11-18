@@ -25,6 +25,7 @@ ademas del aislamiento por organizacion y, cuando corresponde, por expediente.
 | POST | `/api/v1/auth/password` | Sesion |
 | POST | `/api/v1/auth/password-reset/confirm` | Publica |
 | POST | `/api/v1/auth/password-reset/request` | Publica |
+| PATCH | `/api/v1/auth/preferences` | Sesion |
 | GET | `/api/v1/cases` | `cases:read` |
 | POST | `/api/v1/cases` | `cases:write` |
 | GET | `/api/v1/cases/{case_id}` | `cases:read` |

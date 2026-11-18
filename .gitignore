@@ -11,3 +11,5 @@ storage_test/
 .pytest_cache/
 next-env.d.ts
 *.tsbuildinfo
+infra/monitoring/metrics_token
+backups/

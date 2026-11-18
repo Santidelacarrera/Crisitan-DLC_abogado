@@ -49,6 +49,23 @@ services:
       db:
         condition: service_healthy
 
+  clamav:
+    profiles: ["av"]
+    image: clamav/clamav:1.5
+    ports:
+      - "3310:3310"
+    volumes:
+      - clamdb:/var/lib/clamav
+
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./infra/monitoring:/etc/prometheus:ro
+    ports:
+      - "9090:9090"
+
 volumes:
   pgdata:
   files:
+  clamdb:

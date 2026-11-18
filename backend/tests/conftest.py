@@ -1,4 +1,5 @@
 import os
+import shutil
 from pathlib import Path
 
 ADMIN_URL = os.environ.get(
@@ -44,6 +45,7 @@ def clean_db(migrated_schema):
     from app.core import ratelimit
 
     ratelimit.reset()
+    shutil.rmtree(os.environ["STORAGE_DIR"], ignore_errors=True)
     with admin_engine.begin() as conn:
         tables = conn.execute(text(
             "select string_agg(quote_ident(tablename), ', ') from pg_tables "

@@ -38,6 +38,10 @@ class PasswordResetIn(BaseModel):
     new_password: str = Field(min_length=12, max_length=128)
 
 
+class PreferencesIn(BaseModel):
+    email_notifications: bool
+
+
 class RoleIn(BaseModel):
     role: str
 
@@ -64,5 +68,6 @@ class UserOut(BaseModel):
     full_name: str
     is_active: bool
     mfa_enabled: bool = False
+    email_notifications: bool = True
     roles: list[str] = []
     permissions: list[str] = []

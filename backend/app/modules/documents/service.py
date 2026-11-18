@@ -105,3 +105,23 @@ def recover_pending() -> int:
     for document_id in [*stuck, *waiting_ocr]:
         process_document(document_id)
     return len(stuck) + len(waiting_ocr)
+
+
+def claim_next() -> int | None:
+    """Toma un documento pendiente sin que otro worker lo tome a la vez (FOR UPDATE SKIP LOCKED)."""
+    with system_session() as db:
+        doc = db.scalar(select(Document).where(Document.status == "uploaded")
+                        .order_by(Document.id).limit(1).with_for_update(skip_locked=True))
+        if doc is None:
+            return None
+        doc.status = "processing"
+        db.commit()
+        return doc.id
+
+
+def process_queue(limit: int = 50) -> int:
+    done = 0
+    while done < limit and (document_id := claim_next()) is not None:
+        process_document(document_id)
+        done += 1
+    return done

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, errorText } from "@/lib/api";
 import { useMe } from "@/components/Shell";
 import { ErrorBox, PageTitle } from "@/components/ui";
+import { useLoad } from "@/lib/use-load";
 
 export default function ProfilePage() {
   const me = useMe();
@@ -11,6 +12,8 @@ export default function ProfilePage() {
   const [current, setCurrent] = useState("");
   const [disablePassword, setDisablePassword] = useState("");
   const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
+  const features = useLoad(() => api<{ email_notifications: boolean }>("/auth/features"));
+  const [emailOn, setEmailOn] = useState(me.email_notifications);
   const [next, setNext] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +70,25 @@ export default function ProfilePage() {
             <button className="btn" onClick={async () => setSetup(await api("/auth/mfa/setup", { method: "POST" }))}>Configurar</button>
           )}
         </div>
+
+        {features.data?.email_notifications && (
+          <div className="card space-y-2 text-sm">
+            <h2 className="font-semibold">Notificaciones por correo</h2>
+            <p className="text-slate-600">Recibiras un correo con la cantidad de notificaciones sin leer. No incluye datos de tus expedientes.</p>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={emailOn}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setEmailOn(next);
+                  attempt(() => api("/auth/preferences", { method: "PATCH", json: { email_notifications: next } }), "Preferencia guardada.");
+                }}
+              />
+              Enviarme un correo cuando tenga notificaciones nuevas
+            </label>
+          </div>
+        )}
 
         <form
           className="card space-y-3 text-sm"

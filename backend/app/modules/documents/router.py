@@ -11,7 +11,7 @@ from app.core.db import get_db
 from app.modules.audit import service as audit
 from app.modules.cases.models import LegalCase
 from app.modules.cases.router import get_case, visible_cases
-from app.modules.documents import service, text as doctext
+from app.modules.documents import antivirus, service, text as doctext
 from app.modules.documents.models import Document, DocumentChunk, DocumentExtraction, DocumentVersion
 from app.modules.documents.storage import storage
 from app.modules.identity.deps import require
@@ -72,6 +72,20 @@ async def _read_upload(file: UploadFile) -> tuple[bytes, str, str]:
     return data, mime, service.sha256(data)
 
 
+def _scan_or_reject(db: Session, user: User, data: bytes, digest: str) -> None:
+    if not antivirus.enabled():
+        return
+    try:
+        signature = antivirus.scan(data)
+    except antivirus.ScannerUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "scanner_unavailable")
+    if signature:
+        audit.record(db, "document.rejected_malware", org_id=user.organization_id, actor_id=user.id,
+                     detail={"sha256": digest, "signature": signature})
+        db.commit()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "malware_detected")
+
+
 def _safe_name(file: UploadFile) -> str:
     # Nombre solo informativo: la ruta de almacenamiento nunca deriva de el.
     return (file.filename or "documento").replace("\\", "/").split("/")[-1][:255]
@@ -91,6 +105,7 @@ async def upload_document(
 ):
     data, mime, digest = await _read_upload(file)
     _reject_duplicate(db, user, digest)
+    _scan_or_reject(db, user, data, digest)
     key = f"{user.organization_id}/{digest}"
     storage.put(key, data)
     name = _safe_name(file)
@@ -109,7 +124,8 @@ async def upload_document(
     audit.record(db, "document.uploaded", org_id=user.organization_id, actor_id=user.id,
                  entity="document", entity_id=doc.id, detail={"sha256": digest, "mime": mime})
     db.commit()
-    background.add_task(service.process_document, doc.id)
+    if settings.process_inline:
+        background.add_task(service.process_document, doc.id)
     return _doc_out(doc)
 
 
@@ -128,6 +144,7 @@ async def add_version(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
     data, mime, digest = await _read_upload(file)
     _reject_duplicate(db, user, digest)
+    _scan_or_reject(db, user, data, digest)
     number = (db.scalar(select(func.max(DocumentVersion.number)).where(DocumentVersion.document_id == doc.id)) or 0) + 1
     key = f"{user.organization_id}/{digest}"
     storage.put(key, data)
@@ -151,7 +168,8 @@ async def add_version(
                  entity="document", entity_id=doc.id,
                  detail={"version": number, "was_approved": was_approved, "confirmed_extractions_discarded": discarded})
     db.commit()
-    background.add_task(service.process_document, doc.id)
+    if settings.process_inline:
+        background.add_task(service.process_document, doc.id)
     return {**_doc_out(doc), "version": number}
 
 

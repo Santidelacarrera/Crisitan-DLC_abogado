@@ -270,7 +270,7 @@ def test_password_reset_token_expires_and_new_request_invalidates_old(client, ou
 
 def test_password_reset_disabled_without_smtp(client):
     bootstrap(client)
-    assert client.get("/api/v1/auth/features").json() == {"password_reset": False}
+    assert client.get("/api/v1/auth/features").json() == {"password_reset": False, "email_notifications": False}
     assert client.post("/api/v1/auth/password-reset/request", json={"email": "abogado@a.cl"}).status_code == 503
 
 

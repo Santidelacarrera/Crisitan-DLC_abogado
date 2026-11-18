@@ -26,7 +26,7 @@ from sqlalchemy import delete
 from app.modules.identity.models import MfaBackupCode, Organization, PasswordResetToken, Role, User
 from app.modules.identity.schemas import (
     BootstrapIn, CodeIn, LoginIn, MfaDisableIn, PasswordChangeIn, PasswordResetIn, RoleIn, UserCreateIn,
-    ResetConfirmIn, ResetRequestIn, UserOut, EnabledOut,
+    ResetConfirmIn, ResetRequestIn, UserOut, EnabledOut, PreferencesIn,
 )
 
 router = APIRouter()
@@ -40,6 +40,7 @@ def to_out(user: User) -> UserOut:
         full_name=user.full_name,
         is_active=user.is_active,
         mfa_enabled=user.mfa_enabled,
+        email_notifications=user.email_notifications,
         roles=sorted(r.name for r in user.roles),
         permissions=sorted(user.permission_codes),
     )
@@ -288,7 +289,8 @@ def reset_mfa(
 
 @router.get("/auth/features")
 def features():
-    return {"password_reset": get_mailer() is not None}
+    mail = get_mailer() is not None
+    return {"password_reset": mail, "email_notifications": mail and settings.notify_email}
 
 
 @router.post("/auth/password-reset/request", status_code=status.HTTP_202_ACCEPTED,
@@ -351,3 +353,10 @@ def regenerate_backup_codes(
                  ip=_ip(request))
     db.commit()
     return {"backup_codes": codes}
+
+
+@router.patch("/auth/preferences", response_model=UserOut)
+def update_preferences(body: PreferencesIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    user.email_notifications = body.email_notifications
+    db.commit()
+    return to_out(user)

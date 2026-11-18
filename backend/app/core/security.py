@@ -2,11 +2,11 @@ import secrets
 from datetime import timedelta
 
 import jwt
-from cryptography.fernet import Fernet
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 
 from app.core.config import settings
+from app.core.crypto import cipher
 from app.core.db import utcnow
 
 _hasher = PasswordHasher()
@@ -26,11 +26,11 @@ def verify_password(password: str, password_hash: str | None) -> bool:
 
 
 def encrypt_secret(value: str) -> str:
-    return Fernet(settings.file_key.encode()).encrypt(value.encode()).decode()
+    return cipher().encrypt(value.encode()).decode()
 
 
 def decrypt_secret(value: str) -> str:
-    return Fernet(settings.file_key.encode()).decrypt(value.encode()).decode()
+    return cipher().decrypt(value.encode()).decode()
 
 
 def create_session_token(user_id: int, org_id: int, version: int) -> str:
