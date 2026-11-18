@@ -26,7 +26,7 @@
 
 ## Medidas con numeros (detalle y limites en los documentos enlazados)
 
-- **Rendimiento** (`docs/PERFORMANCE.md`): 4 procesos, 20 usuarios simultaneos: 193 peticiones/s, lecturas p50 51-76 ms y p95 120-170 ms. Las escrituras tienen p95 de 1,1-1,5 s en esta maquina y no se resolvio.
+- **Rendimiento** (`docs/PERFORMANCE.md`): 4 procesos, 20 usuarios simultaneos: 159-193 peticiones/s, p50 de 41-76 ms y p95 de 120-390 ms (variacion de hasta 2x entre corridas). La sospecha de escrituras lentas no se confirmo: el disco no es el cuello y el tail de 1 s no se reprodujo.
 - **Asistente con LLM real**: consultas previstas 12/12, formulaciones naturales 3-4/5 (reglas: 1/5), parafrasis 3/4 (solo texto: 0/4).
 - **Embeddings locales**: vocabulario del documento 12/12; parafrasis 2/4; una de tres preguntas sin evidencia devuelve un resultado semantico aproximado marcado como tal.
 - **Extraccion con LLM**: 16 de 17 datos esperados y 0 incorrectos tras las defensas, sobre 5 documentos ficticios. Sin la defensa por contexto, el modelo obedecio una instruccion escondida en un documento.
@@ -45,7 +45,7 @@
 6. Desplegar con `infra/prod/`, correr `python -m app.preflight`, programar el respaldo (`infra/backup/`), copiarlo fuera del servidor y conectar un Alertmanager.
 
 **Tecnico, sin bloqueo externo**
-7. Escrituras lentas (p95 > 1 s) en la maquina de pruebas: medir en un disco de servidor y, si persiste, revisar commits y auditoria.
+7. Repetir la prueba de carga en un servidor real (la medida actual es de un portatil con el generador en la misma maquina).
 8. Modelos de embeddings mayores (mpnet 1 GB, e5-large 2,2 GB) para mejorar las parafrasis; no se probaron.
 9. Gestor de secretos / KMS; archivado o particionado de `audit_logs`; cifrado del texto extraido en la base (hoy en claro para poder buscarlo).
 10. Probar el proveedor Anthropic real (solo se probo con transporte simulado); revision en movil; ejecutar el job E2E en CI.

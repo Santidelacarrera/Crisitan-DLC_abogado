@@ -17,7 +17,8 @@ sirven para comparar antes y despues y para ver el orden de magnitud, no como ga
 | 1 proceso, antes de optimizar | 46 | 340-430 ms | 500-650 ms | 2,1 s |
 | 1 proceso, optimizado | 60 | 255-340 ms | 400-540 ms | 0,8 s |
 | 4 procesos, antes de optimizar | 84 | 34-51 ms | 520-650 ms | 1,7-2,2 s |
-| 4 procesos, optimizado | **193** | **51-76 ms** | **120-170 ms** | 1,1-1,5 s |
+| 4 procesos, optimizado (corrida A) | **193** | **51-76 ms** | **120-170 ms** | 1,1-1,5 s (no reproducido, ver abajo) |
+| 4 procesos, optimizado (corrida B, repeticion) | 159 | 41-56 ms | 280-390 ms | 360-400 ms |
 | 4 procesos, 60 usuarios concurrentes | 117 | 380-460 ms | 800-930 ms | 1,0-1,1 s |
 
 ## Que se encontro y que se hizo
@@ -32,9 +33,8 @@ sirven para comparar antes y despues y para ver el orden de magnitud, no como ga
 
 ## Lo que no se resolvio
 
-- **Escrituras lentas en la cola (p95 > 1 s):** crear un cliente o expediente hace una inserción, una de auditoria y un commit. En esta maquina el commit sobre el volumen de Docker
-  Desktop es caro; no se probo en un disco de servidor ni se ajusto PostgreSQL. No se asume que sea asi en produccion, pero tampoco esta demostrado que no.
-- **Saturacion:** con 60 usuarios concurrentes sobre 4 procesos el rendimiento baja (117 peticiones/s): conviene mas procesos o cachear el panel antes de crecer.
+- **Escrituras:** una primera corrida dio p95 de 1,1-1,5 s y la documente como problema. Investigado despues: el disco no es el cuello (`pgbench`: commits de 1,5 ms con un cliente y 4,7 ms con 20 en paralelo), con solo escrituras el p95 es de 300 ms con 20 usuarios y 65 ms con 4, y al repetir la mezcla completa las escrituras quedaron en 360-400 ms, como las lecturas. El tail de 1 s no se reprodujo y se atribuye a ruido de la primera corrida (maquina compartida con el generador de carga). **Entre corridas hay una variacion de hasta 2x**: tomar las cifras como orden de magnitud.
+- **Saturacion:** con mas usuarios concurrentes que procesos las peticiones hacen cola y la latencia sube de forma pareja en lecturas y escrituras (60 usuarios sobre 4 procesos: 117 peticiones/s): conviene mas procesos o cachear el panel antes de crecer.
 - No se midio con miles de expedientes ni con millones de filas de auditoria; no hay particionado ni archivado de `audit_logs`.
 
 ## Orden de magnitud para dimensionar

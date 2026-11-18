@@ -7,6 +7,7 @@ set -euo pipefail
 workers="${1:-1}"
 concurrency="${2:-20}"
 duration="${3:-20}"
+only="${4:-}"   # opcional: solo las acciones con este texto, por ejemplo POST
 network="$(basename "$(pwd)")_default"
 db_url="postgresql+psycopg://orbit_app:orbit_app_dev@db:5432/orbit_load"
 admin_url="postgresql+psycopg://orbit:orbit_dev@db:5432/orbit_load"
@@ -28,4 +29,4 @@ done
 echo "workers=$workers"
 docker run --rm --network "$network" orbit-test python scripts/loadtest.py --base-url http://orbit-api-load:8200 \
   --email abogado@carga.cl --password 'Carga-Prueba-Local-2026' --bootstrap --seed 300 \
-  --concurrency "$concurrency" --duration "$duration"
+  --concurrency "$concurrency" --duration "$duration" ${only:+--only "$only"}

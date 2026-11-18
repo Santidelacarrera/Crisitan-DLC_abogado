@@ -40,7 +40,7 @@ async def seed(base: str, cookies: httpx.Cookies, count: int) -> None:
                                                  "admin_state": "active", "rol": f"C-{existing + i}-2025"})
 
 
-async def worker(base: str, cookies: httpx.Cookies, stop_at: float, results: dict, errors: dict, case_ids: list[int]) -> None:
+async def worker(base: str, cookies: httpx.Cookies, stop_at: float, results: dict, errors: dict, case_ids: list[int], only: str | None = None) -> None:
     csrf = cookies.get("orbit_csrf", "")
     actions = [
         (45, "GET /dashboard", lambda c: c.get("/api/v1/dashboard")),
@@ -50,6 +50,8 @@ async def worker(base: str, cookies: httpx.Cookies, stop_at: float, results: dic
         (5, "POST /clients", lambda c: c.post("/api/v1/clients", json={"name": f"Cliente nuevo {random.random()}"})),
         (5, "POST /cases", lambda c: c.post("/api/v1/cases", json={"name": f"Causa nueva {random.random()}", "client_id": random.choice(case_ids)})),
     ]
+    if only:
+        actions = [a for a in actions if only in a[1]]
     weights = [a[0] for a in actions]
     async with httpx.AsyncClient(base_url=base, cookies=cookies, timeout=30, headers={"x-csrf-token": csrf}) as c:
         while time.perf_counter() < stop_at:
@@ -78,6 +80,7 @@ async def main() -> None:
     parser.add_argument("--concurrency", type=int, default=20)
     parser.add_argument("--duration", type=int, default=20)
     parser.add_argument("--seed", type=int, default=300)
+    parser.add_argument("--only", help="solo las acciones cuyo nombre contenga este texto (ej. POST)")
     parser.add_argument("--bootstrap", action="store_true", help="crea la organizacion de prueba si no existe")
     args = parser.parse_args()
 
@@ -91,7 +94,7 @@ async def main() -> None:
     errors: dict[str, int] = defaultdict(int)
     started = time.perf_counter()
     stop_at = started + args.duration
-    await asyncio.gather(*[worker(args.base_url, cookies, stop_at, results, errors, client_ids) for _ in range(args.concurrency)])
+    await asyncio.gather(*[worker(args.base_url, cookies, stop_at, results, errors, client_ids, args.only) for _ in range(args.concurrency)])
     elapsed = time.perf_counter() - started
 
     total = sum(len(v) for v in results.values())

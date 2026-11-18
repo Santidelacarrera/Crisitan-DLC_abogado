@@ -197,3 +197,12 @@ def test_ocr_reads_scanned_image_and_marks_lower_confidence(lawyer):
     assert doc["status"] == "needs_review" and doc["status_detail"].startswith("ocr_applied")
     rol = next(e for e in doc["extractions"] if e["field"] == "rol")
     assert rol["value"] == "C-4321-2025" and rol["method"] == "ocr" and rol["confidence"] < 0.92
+
+
+def test_search_snippets_are_plain_text_with_visible_markers_not_html(lawyer):
+    case_id = new_case(lawyer)
+    doc_id = upload(lawyer, make_pdf(["Se ordena pagar las rentas adeudadas de arriendo."])).json()["id"]
+    lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
+    snippet = lawyer.get("/api/v1/search", params={"q": "rentas adeudadas"}).json()[0]["snippet"]
+    assert "<b>" not in snippet and "</b>" not in snippet
+    assert "\u00abrentas\u00bb" in snippet and "\u00abadeudadas\u00bb" in snippet

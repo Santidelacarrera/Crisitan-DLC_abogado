@@ -327,7 +327,7 @@ def search_documents(q: str, limit: int = 10, user: User = Depends(require("case
     # Solo documentos aprobados y de expedientes visibles: el filtro de permisos va antes del ranking.
     query = func.websearch_to_tsquery("spanish", q)
     rank = func.ts_rank(DocumentChunk.tsv, query)
-    headline = func.ts_headline("spanish", DocumentChunk.text, query, text("'MaxFragments=1, MaxWords=35, MinWords=10'"))
+    headline = func.ts_headline("spanish", DocumentChunk.text, query, text("'MaxFragments=1, MaxWords=35, MinWords=10, StartSel=\u00ab, StopSel=\u00bb'"))
     stmt = (
         select(DocumentChunk.document_id, DocumentChunk.page, headline, rank)
         .join(Document, Document.id == DocumentChunk.document_id)
