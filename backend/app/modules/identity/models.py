@@ -41,7 +41,7 @@ class Role(Timestamps, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
     name: Mapped[str] = mapped_column(String(64))
-    permissions: Mapped[list[Permission]] = relationship(secondary=role_permissions, lazy="selectin")
+    permissions: Mapped[list[Permission]] = relationship(secondary=role_permissions, lazy="joined")
 
 
 class User(Timestamps, Base):
@@ -61,7 +61,8 @@ class User(Timestamps, Base):
     mfa_secret_enc: Mapped[str | None] = mapped_column(String(255))
     mfa_last_step: Mapped[int | None] = mapped_column(BigInteger)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    roles: Mapped[list[Role]] = relationship(secondary=user_roles, lazy="selectin")
+    # joined: usuario, roles y permisos en una sola consulta (se lee en cada peticion autenticada).
+    roles: Mapped[list[Role]] = relationship(secondary=user_roles, lazy="joined")
 
     @property
     def permission_codes(self) -> set[str]:

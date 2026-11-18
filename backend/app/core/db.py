@@ -7,7 +7,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sess
 
 from app.core.config import settings
 
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+engine = create_engine(settings.database_url, pool_pre_ping=True, pool_size=settings.db_pool_size,
+                       max_overflow=settings.db_max_overflow)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 
@@ -39,7 +40,10 @@ def _apply_tenant_context(session: Session, transaction, connection) -> None:
 
 def bind_org(db: Session, org_id: int) -> None:
     db.info["org_id"] = org_id
-    db.execute(text("select set_config('app.org_id', :org, true)"), {"org": str(org_id)})
+    # Si aun no hay transaccion, el evento after_begin ya aplica la organizacion en la primera consulta;
+    # solo hace falta una consulta extra cuando la transaccion ya empezo.
+    if db.in_transaction():
+        db.execute(text("select set_config('app.org_id', :org, true)"), {"org": str(org_id)})
 
 
 def get_db() -> Iterator[Session]:

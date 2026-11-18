@@ -94,3 +94,13 @@ def test_queue_gauges_report_pending_documents_and_their_age(client, monkeypatch
 
     process_queue()
     assert gauge("orbit_documents_pending") == 0
+
+
+def test_security_headers_are_present_on_every_kind_of_response(client):
+    expected = {"x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer",
+                "cache-control": "no-store"}
+    for response in (client.get("/api/health"), client.get("/api/v1/auth/me"), client.get("/api/no-existe"),
+                     client.post("/api/v1/auth/login", json={"email": "no-es-correo"})):
+        assert {k: response.headers.get(k) for k in expected} == expected, response.status_code
+        assert response.headers["x-request-id"]
+

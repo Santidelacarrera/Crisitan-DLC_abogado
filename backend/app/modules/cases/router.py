@@ -295,31 +295,33 @@ def list_notes(case_id: int, user: User = Depends(require("private_notes:write")
 
 @router.get("/dashboard")
 def dashboard(user: User = Depends(require("cases:read")), db: Session = Depends(get_db)):
-    visible = visible_cases(user)
-    by_state = dict(db.execute(
-        select(LegalCase.admin_state, func.count()).where(visible).group_by(LegalCase.admin_state)).all())
-    by_materia = dict(db.execute(
-        select(LegalCase.materia, func.count()).where(visible, LegalCase.materia.is_not(None))
-        .group_by(LegalCase.materia)).all())
-    recent = db.scalars(
-        select(AuditLog).where(AuditLog.organization_id == user.organization_id, AuditLog.entity == "case")
-        .order_by(AuditLog.id.desc()).limit(10))
+    org = user.organization_id
+    # Una consulta por tema en lugar de una por cifra: el panel se pide en cada carga de pagina.
+    by_state: dict[str, int] = {}
+    by_materia: dict[str, int] = {}
+    for state, materia, count in db.execute(
+            select(LegalCase.admin_state, LegalCase.materia, func.count())
+            .where(visible_cases(user)).group_by(LegalCase.admin_state, LegalCase.materia)):
+        by_state[state] = by_state.get(state, 0) + count
+        if materia is not None:
+            by_materia[materia] = by_materia.get(materia, 0) + count
+
     now = utcnow()
-    week = now + timedelta(days=7)
-
-    def upcoming(kind: str) -> int:
-        return db.scalar(select(func.count()).select_from(CalendarEvent).where(
-            CalendarEvent.organization_id == user.organization_id, CalendarEvent.kind == kind,
+    upcoming = dict(db.execute(
+        select(CalendarEvent.kind, func.count()).where(
+            CalendarEvent.organization_id == org, CalendarEvent.kind.in_(("audiencia", "vencimiento")),
             CalendarEvent.status == "confirmed", CalendarEvent.starts_at >= now,
-            CalendarEvent.starts_at < week))
-
+            CalendarEvent.starts_at < now + timedelta(days=7)).group_by(CalendarEvent.kind)).all())
     docs = dict(db.execute(select(Document.status, func.count()).where(
-        Document.organization_id == user.organization_id).group_by(Document.status)).all())
+        Document.organization_id == org).group_by(Document.status)).all())
     pending_tasks = db.scalar(select(func.count()).select_from(Task).where(
-        Task.organization_id == user.organization_id, Task.done.is_(False)))
+        Task.organization_id == org, Task.done.is_(False)))
+    recent = db.scalars(
+        select(AuditLog).where(AuditLog.organization_id == org, AuditLog.entity == "case")
+        .order_by(AuditLog.id.desc()).limit(10))
     return {
-        "upcoming_hearings_7d": upcoming("audiencia"),
-        "upcoming_deadlines_7d": upcoming("vencimiento"),
+        "upcoming_hearings_7d": upcoming.get("audiencia", 0),
+        "upcoming_deadlines_7d": upcoming.get("vencimiento", 0),
         "pending_tasks": pending_tasks,
         "documents_by_status": docs,
         "total_cases": sum(by_state.values()),

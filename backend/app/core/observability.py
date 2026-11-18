@@ -6,6 +6,7 @@ import time
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
+from starlette.datastructures import MutableHeaders
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from sqlalchemy import func, select
 
@@ -15,6 +16,7 @@ from app.core.net import client_ip
 REQUESTS = Counter("orbit_http_requests_total", "Peticiones HTTP", ["method", "route", "status"])
 LATENCY = Histogram("orbit_http_request_seconds", "Latencia HTTP", ["route"])
 DOCS_PENDING = Gauge("orbit_documents_pending", "Documentos esperando procesamiento")
+DOCS_FAILED = Gauge("orbit_documents_failed", "Documentos que agotaron los reintentos")
 DOCS_OLDEST_PENDING = Gauge("orbit_documents_oldest_pending_seconds", "Antiguedad del documento pendiente mas viejo")
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 access_log = logging.getLogger("orbit.access")
@@ -52,25 +54,55 @@ def _route_template(request: Request) -> str:
     return route
 
 
-async def observe(request: Request, call_next):
-    incoming = request.headers.get("x-request-id", "")
-    request_id = incoming if _REQUEST_ID.match(incoming) else uuid.uuid4().hex
-    started = time.perf_counter()
-    status_code = 500
-    try:
-        response = await call_next(request)
-        status_code = response.status_code
-        response.headers["X-Request-ID"] = request_id
-        return response
-    finally:
-        elapsed = time.perf_counter() - started
-        route = _route_template(request)
-        REQUESTS.labels(request.method, route, str(status_code)).inc()
-        LATENCY.labels(route).observe(elapsed)
-        # Solo la ruta, nunca la query string ni cuerpos: pueden contener datos de expedientes o tokens.
-        access_log.info("request", extra={"fields": {
-            "request_id": request_id, "method": request.method, "route": route, "path": request.url.path,
-            "status": status_code, "ms": round(elapsed * 1000, 1), "ip": client_ip(request)}})
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+
+
+class ObservabilityMiddleware:
+    """Identificador de peticion, metricas, log de acceso y cabeceras de seguridad en una sola pasada.
+
+    ASGI puro: BaseHTTPMiddleware agrega saltos de hilos y copias por peticion y es notablemente mas lento.
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        incoming = next((v.decode("latin-1") for k, v in scope["headers"] if k == b"x-request-id"), "")
+        request_id = incoming if _REQUEST_ID.match(incoming) else uuid.uuid4().hex
+        started = time.perf_counter()
+        status_code = 500
+
+        async def send_wrapper(message) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = message["status"]
+                headers = MutableHeaders(scope=message)
+                headers["X-Request-ID"] = request_id
+                for name, value in SECURITY_HEADERS.items():
+                    if name not in headers:
+                        headers[name] = value
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            elapsed = time.perf_counter() - started
+            request = Request(scope)
+            route = _route_template(request)
+            REQUESTS.labels(scope["method"], route, str(status_code)).inc()
+            LATENCY.labels(route).observe(elapsed)
+            # Solo la ruta, nunca la query string ni cuerpos: pueden contener datos de expedientes o tokens.
+            access_log.info("request", extra={"fields": {
+                "request_id": request_id, "method": scope["method"], "route": route, "path": scope["path"],
+                "status": status_code, "ms": round(elapsed * 1000, 1), "ip": client_ip(request)}})
 
 
 router = APIRouter()
@@ -98,7 +130,9 @@ def _refresh_queue_gauges() -> None:
             count, oldest = db.execute(
                 select(func.count(), func.min(Document.updated_at)).where(
                     Document.status.in_(("uploaded", "processing")))).one()
+            failed = db.scalar(select(func.count()).select_from(Document).where(Document.status == "failed"))
     except Exception:
         return
     DOCS_PENDING.set(count)
+    DOCS_FAILED.set(failed)
     DOCS_OLDEST_PENDING.set((utcnow() - oldest).total_seconds() if oldest else 0)

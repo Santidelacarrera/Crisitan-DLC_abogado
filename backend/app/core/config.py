@@ -34,8 +34,13 @@ class Settings(BaseSettings):
     llm_base_url: str | None = None
     llm_model: str | None = None
     llm_max_tool_rounds: int = 6
+    llm_extraction_enabled: bool = False
     stuck_minutes: int = 5
     process_inline: bool = True
+    max_processing_attempts: int = 4
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
+    retry_base_seconds: int = 30
     clamav_host: str | None = None
     clamav_port: int = 3310
     trusted_proxy_hops: int = 0

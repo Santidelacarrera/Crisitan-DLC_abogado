@@ -57,6 +57,7 @@ ademas del aislamiento por organizacion y, cuando corresponde, por expediente.
 | POST | `/api/v1/documents/{document_id}/extractions/{extraction_id}/confirm` | `documents:approve` |
 | POST | `/api/v1/documents/{document_id}/extractions/{extraction_id}/reject` | `documents:approve` |
 | GET | `/api/v1/documents/{document_id}/file` | `cases:read` |
+| POST | `/api/v1/documents/{document_id}/retry` | `documents:upload` |
 | POST | `/api/v1/documents/{document_id}/suggest-case` | `documents:upload` |
 | POST | `/api/v1/documents/{document_id}/suggest-events` | `calendar:write` |
 | GET | `/api/v1/documents/{document_id}/versions` | `cases:read` |

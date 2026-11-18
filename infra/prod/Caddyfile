@@ -1,0 +1,25 @@
+{$DOMAIN} {
+	encode gzip
+
+	# Caddy agrega X-Forwarded-For con la IP real; la API lo usa con TRUSTED_PROXY_HOPS=1.
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	# /api/metrics solo se expone al servidor local (Prometheus lo consulta por la red interna de Docker).
+	@metrics path /api/metrics
+	respond @metrics 404
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	request_body {
+		max_size 30MB
+	}
+}

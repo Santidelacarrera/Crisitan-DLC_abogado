@@ -1,0 +1,55 @@
+# Inventario de datos tratados por ORBIT LEGAL
+
+Documento de trabajo para que un abogado o delegado de proteccion de datos revise el cumplimiento (Ley 19.628, Ley 21.719, secreto profesional).
+Describe lo que el sistema hace; **no es una opinion juridica ni garantiza cumplimiento**. Las columnas "Base de licitud" y "Retencion" son hipotesis a validar por el responsable.
+
+## Roles
+
+| Rol | Quien |
+|---|---|
+| Responsable del tratamiento | El estudio o abogado que opera la instalacion (a confirmar). |
+| Encargados / terceros | Proveedor de hosting, proveedor SMTP (si se activa), proveedor del modelo de lenguaje (si se activa), servicios de respaldo fuera del servidor. |
+| Titulares de los datos | Clientes, contrapartes, terceros mencionados en documentos judiciales, usuarios del sistema. |
+
+## Datos por categoria
+
+| Categoria | Donde se guarda | Origen | Quien accede | Observaciones |
+|---|---|---|---|---|
+| Identificacion de clientes y contrapartes (nombre, RUT, contacto) | `clients`, `counterparties`, `case_parties` | Ingreso manual | Roles con `clients:read`; expedientes restringidos solo a autorizados | El RUT se valida y normaliza. |
+| Datos de usuarios (correo, nombre, hash de contrasena, MFA) | `users`, `mfa_backup_codes` | Alta por el administrador | Administrador (sin ver secretos) | Contrasena con Argon2id; secreto MFA cifrado; codigos de respaldo con HMAC. |
+| Expedientes, estados, notas privadas | `legal_cases`, `case_movements`, `private_notes` | Ingreso manual y documentos | Segun permisos; notas privadas solo su autor | El estado estrategico es interno y reservado al abogado. |
+| Documentos judiciales y de clientes (pueden incluir datos sensibles) | Archivos cifrados (Fernet) + `documents`, `document_chunks` (texto extraido en claro en la base) | Carga por la secretaria o el abogado | Segun permisos y por expediente | El texto indexado esta **sin cifrar en la base de datos** para poder buscarlo. |
+| Datos extraidos de documentos | `document_extractions` | Reglas, OCR o LLM | Revision humana obligatoria | Cada dato guarda pagina y fragmento de origen. |
+| Informacion de fuentes judiciales | `judicial_*` | Ingreso manual del abogado | `judicial:query` (abogado) | Se marca como manual, no oficial. |
+| Agenda y tareas | `calendar_events`, `tasks`, `notifications` | Ingreso manual y sugerencias | Segun permisos y expediente | Los plazos no se calculan automaticamente. |
+| Registro de actividad | `audit_logs` | Automatico | `audit:read` | Incluye IP, accion y entidad; no guarda contenido de documentos. |
+| Registros tecnicos | Logs JSON | Automatico | Operador | Sin query strings ni cuerpos; incluyen IP. |
+
+Categorias especiales: los documentos de causas de familia, penales o laborales pueden contener datos sensibles o de menores. El sistema no los distingue ni los clasifica.
+
+## Transferencias a terceros (solo si se activan)
+
+| Funcion | Que sale | A quien | Como desactivarla |
+|---|---|---|---|
+| Asistente con LLM (`LLM_ENABLED`) | La pregunta del usuario y los resultados de las herramientas (fragmentos de documentos, cronologias, cifras) | Proveedor configurado (probado con Groq, EE. UU.) | `LLM_ENABLED=false` |
+| Extraccion con LLM (`LLM_EXTRACTION_ENABLED`) | El texto completo del documento procesado | Mismo proveedor | `LLM_EXTRACTION_ENABLED=false` |
+| Correo (`SMTP_HOST`) | Enlaces de recuperacion y conteo de notificaciones (sin datos de expedientes) | Proveedor SMTP | Quitar `SMTP_HOST` |
+| Respaldos fuera del servidor | Base de datos y archivos, cifrados con GPG | Almacenamiento elegido por el operador | No configurar la copia externa |
+
+Por defecto ninguna esta activa y el sistema funciona sin enviar datos fuera del servidor.
+
+## Medidas tecnicas existentes (resumen)
+
+Cifrado de archivos y secretos en reposo, TLS en el proxy (a configurar), aislamiento por organizacion en aplicacion y en la base de datos (RLS), permisos por rol y por expediente,
+MFA, bloqueo por intentos, auditoria, respaldos cifrados con restauracion verificada, antivirus opcional, rotacion de claves. Detalle y limites en `docs/SECURITY.md`.
+
+## Preguntas abiertas para la revision legal
+
+1. ¿Quien es el responsable y quien el encargado si el estudio contrata hosting o un tercero opera el sistema?
+2. ¿Basta el mandato con el cliente como base de licitud para procesar sus documentos con herramientas de IA, o se requiere consentimiento especifico?
+3. ¿Se pueden enviar datos de clientes a un proveedor de IA fuera de Chile? ¿Con que contrato y garantias (Ley 21.719, transferencias internacionales)?
+4. Plazos de retencion y eliminacion: hoy no hay politica ni borrado automatico (solo archivado manual de expedientes).
+5. Derechos de acceso, rectificacion, supresion y portabilidad: no hay un flujo implementado para atender solicitudes de titulares.
+6. Datos de menores y causas reservadas: ¿requieren controles adicionales?
+7. Registro de actividades de tratamiento y evaluacion de impacto: este inventario es un punto de partida, no los sustituye.
+8. Notificacion de incidentes: no existe un procedimiento escrito (ver `RIESGOS.md`).

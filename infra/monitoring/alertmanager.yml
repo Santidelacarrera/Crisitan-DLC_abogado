@@ -1,0 +1,26 @@
+# Alertmanager: reemplaza el receptor de ejemplo por uno real (correo, Slack, Telegram...).
+# Las reglas estan en alerts.yml; las severidades "critical" se repiten cada hora, las "warning" cada 12.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: estudio
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: estudio
+      repeat_interval: 1h
+
+receivers:
+  - name: estudio
+    email_configs:
+      - to: "administrador@ejemplo.cl"
+        from: "alertas@ejemplo.cl"
+        smarthost: "smtp.ejemplo.cl:587"
+        auth_username: "alertas@ejemplo.cl"
+        # Usar auth_password_file para no dejar la contrasena en este archivo.
+        auth_password_file: /etc/alertmanager/smtp_password
+        require_tls: true

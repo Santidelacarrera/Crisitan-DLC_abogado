@@ -1,0 +1,13 @@
+[Unit]
+Description=Respaldo cifrado de ORBIT LEGAL
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/orbit
+# La contrasena del respaldo vive en un archivo con permisos 600 propiedad de root, nunca en este archivo.
+EnvironmentFile=/etc/orbit/backup.env
+Environment=KEEP_DAYS=30 FILES_DIR=/opt/orbit/backend/storage
+ExecStart=/opt/orbit/infra/backup/backup.sh /var/backups/orbit
+# Copia fuera del servidor (ajustar el destino; no probado aqui):
+# ExecStartPost=/usr/bin/rclone sync /var/backups/orbit remoto:orbit-respaldos

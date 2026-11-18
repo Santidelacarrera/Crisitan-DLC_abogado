@@ -42,6 +42,13 @@ export default function DocumentReview() {
       <ErrorBox message={error} />
       <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
         <Badge value={d.status} />
+        {d.status_detail && d.status !== "approved" && !d.status_detail.startsWith("ocr_applied") && (
+          <span className={d.status === "failed" || d.status === "needs_ocr" ? "text-red-700" : "text-slate-600"}>{d.status_detail}</span>
+        )}
+        {d.status === "failed" && (
+          <button className="btn-ghost" onClick={() => run(() => api(`/documents/${d.id}/retry`, { method: "POST" }))}>Reintentar procesamiento</button>
+        )}
+        {d.status_detail?.startsWith("ocr_applied") && <span className="text-amber-800">{d.status_detail.replace("ocr_applied: ", "")}</span>}
         {d.status_detail === "ocr_not_implemented" && (
           <span className="text-red-700">Este documento no tiene texto legible y el OCR aun no esta disponible: no se extrajo ningun dato.</span>
         )}

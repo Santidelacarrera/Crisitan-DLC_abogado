@@ -45,3 +45,10 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: "Hay documentos esperando mas de 10 minutos: el worker esta detenido o fallando"
+
+      - alert: OrbitDocumentsFailed
+        expr: orbit_documents_failed > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Hay documentos que agotaron los reintentos de procesamiento y necesitan atencion"

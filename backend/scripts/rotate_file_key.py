@@ -46,7 +46,7 @@ def rotate(dry_run: bool = False) -> dict[str, int]:
         stats["files_rotated"] += 1
 
     with system_session() as db:
-        for user in db.scalars(select(User).where(User.mfa_secret_enc.is_not(None))):
+        for user in db.scalars(select(User).where(User.mfa_secret_enc.is_not(None))).unique():
             token = user.mfa_secret_enc.encode()
             if not needs_rotation(token):
                 stats["mfa_current"] += 1

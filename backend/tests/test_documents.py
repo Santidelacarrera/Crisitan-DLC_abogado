@@ -100,8 +100,9 @@ def test_scanned_pdf_is_flagged_not_invented(lawyer):
     pdf.new_page()
     r = upload(lawyer, pdf.tobytes())
     doc = lawyer.get(f"/api/v1/documents/{r.json()['id']}").json()
-    expected = "needs_review" if ocr.available() else "needs_ocr"
-    assert doc["status"] == expected and doc["extractions"] == []
+    # Con o sin OCR, una pagina sin texto reconocible nunca pasa a revision como si se hubiera leido.
+    assert doc["status"] == "needs_ocr" and doc["extractions"] == []
+    assert doc["status_detail"].startswith("ocr_sin_resultado" if ocr.available() else "ocr_engine_unavailable")
 
 
 def test_ambiguity_blocks_approval_until_resolved(lawyer):

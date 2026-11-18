@@ -173,6 +173,23 @@ async def add_version(
     return {**_doc_out(doc), "version": number}
 
 
+@router.post("/documents/{document_id}/retry")
+def retry_processing(
+    document_id: int, background: BackgroundTasks,
+    user: User = Depends(require("documents:upload")), db: Session = Depends(get_db),
+):
+    doc = _get_document(db, user, document_id)
+    if doc.status != "failed":
+        raise HTTPException(status.HTTP_409_CONFLICT, "not_failed")
+    doc.status, doc.status_detail, doc.attempts, doc.retry_at = "uploaded", None, 0, None
+    audit.record(db, "document.retry_requested", org_id=user.organization_id, actor_id=user.id,
+                 entity="document", entity_id=doc.id)
+    db.commit()
+    if settings.process_inline:
+        background.add_task(service.process_document, doc.id)
+    return _doc_out(doc)
+
+
 @router.get("/documents/{document_id}/versions")
 def list_versions(document_id: int, user: User = Depends(require("cases:read")), db: Session = Depends(get_db)):
     doc = _get_document(db, user, document_id)

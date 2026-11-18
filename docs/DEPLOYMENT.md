@@ -16,6 +16,17 @@ validado: faltan auditoria externa, politica de retencion y revision legal (ver 
 | Prometheus (opcional) | `prom/prometheus` (perfil `monitoring`) | Usa `infra/monitoring/`: scrape de `/api/metrics` y 6 alertas (API caida, errores 5xx, latencia, fuerza bruta, limite de intentos, cola de documentos detenida). Conectar un Alertmanager para recibirlas. |
 | Redis | `redis:7-alpine` | Limite de intentos compartido (`REDIS_URL`). Opcional con un solo proceso. |
 
+## Archivos de ejemplo para produccion
+
+`infra/prod/` trae un Compose de produccion (base, Redis, ClamAV, API con varios procesos, worker, frontend, Caddy con TLS automatico, Prometheus y Alertmanager),
+un `Caddyfile` y `.env.prod.example`. `infra/monitoring/alertmanager.yml` es una plantilla de receptor de correo y `infra/backup/orbit-backup.{service,timer}` programan el respaldo diario con systemd.
+Se validaron con `docker compose config`, `caddy validate`, `amtool check-config` y `promtool`, y las imagenes de API y frontend se construyen y arrancan; **no se desplego un servidor real con ellos**.
+Rendimiento medido y recomendaciones de dimensionamiento en [PERFORMANCE.md](PERFORMANCE.md).
+
+## Verificacion previa
+
+Antes de recibir datos reales, con el mismo `.env` de produccion: `python -m app.preflight` (agrega `--strict` para tratar los avisos como errores). Revisa cookies seguras, claves y contrasenas que no sean de ejemplo, rol de base de datos sin privilegios, RLS en todas las tablas, migraciones al dia, carpeta de archivos escribible y los controles opcionales (Redis, antivirus, proxy, worker). Termina con codigo 1 si hay algun fallo.
+
 ## Pasos
 
 1. **Base de datos.** Crear el rol de la aplicacion con una contrasena propia (no la de desarrollo):
@@ -70,6 +81,10 @@ Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una
 | `NOTIFY_EMAIL` | No | Con SMTP configurado, el worker envia a cada usuario un correo con la cantidad de notificaciones sin leer (sin titulos ni datos de expedientes). Cada usuario puede desactivarlo en Mi cuenta. |
 | `RESET_TOKEN_MINUTES` | No | Vigencia del enlace de recuperacion (30). |
 | `OCR_LANG` | No | Idioma de Tesseract (`spa`). |
+| `DB_POOL_SIZE` | No | Conexiones permanentes a la base por proceso (10). |
+| `DB_MAX_OVERFLOW` | No | Conexiones extra temporales por proceso (20). Con N procesos, el maximo total es N x (pool + overflow): debe quedar bajo `max_connections` de PostgreSQL. |
+| `MAX_PROCESSING_ATTEMPTS` | No | Intentos de procesamiento por documento antes de marcarlo `failed` (4). Entre intentos se espera `RETRY_BASE_SECONDS` x 2^n. Un documento fallido puede reintentarse a mano desde su pantalla. Requiere el worker. |
+| `RETRY_BASE_SECONDS` | No | Espera base entre reintentos (30 s, luego 60, 120...). |
 | `STUCK_MINUTES` | No | Minutos antes de que el worker reprocese un documento atascado (5). |
 | `REDIS_URL` | No | Comparte el limite de intentos entre procesos y nodos (`redis://host:6379/0`). Sin ella el limite es local a cada proceso; si Redis falla se usa el local. |
 | `TRUSTED_PROXY_HOPS` | Tras proxy | Numero de proxies de confianza delante de la API (0). |
@@ -80,6 +95,7 @@ Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una
 | `ANTHROPIC_API_KEY` | No | Alias de `LLM_API_KEY` para el proveedor `anthropic`. |
 | `LLM_BASE_URL` | Con `openai_compatible` | URL base, por ejemplo `https://api.groq.com/openai/v1`. |
 | `LLM_MODEL` | Con `openai_compatible` | Modelo; debe soportar llamadas a herramientas (probado: `openai/gpt-oss-120b` en Groq). Para `anthropic` el valor por defecto es `claude-sonnet-5-5`. |
+| `LLM_EXTRACTION_ENABLED` | No | Ademas de `LLM_ENABLED`, permite que el modelo proponga datos al procesar un documento (partes, cuantia, tipo de resolucion). Envia el texto completo del documento al proveedor; cada propuesta exige una cita textual verificable y la confirma el abogado. |
 | `LLM_MAX_TOOL_ROUNDS` | No | Maximo de rondas de herramientas por pregunta (6). |
 
 ## Operacion

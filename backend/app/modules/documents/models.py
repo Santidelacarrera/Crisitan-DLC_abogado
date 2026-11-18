@@ -24,6 +24,8 @@ class Document(Timestamps, Base):
     status: Mapped[str] = mapped_column(String(24), default="uploaded", index=True)
     status_detail: Mapped[str | None] = mapped_column(String(300))
     page_count: Mapped[int | None]
+    attempts: Mapped[int] = mapped_column(default=0)
+    retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     uploaded_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -120,7 +120,7 @@ def me(user: User = Depends(current_user)):
 
 @router.get("/users", response_model=list[UserOut])
 def list_users(user: User = Depends(require("users:manage")), db: Session = Depends(get_db)):
-    rows = db.scalars(select(User).where(User.organization_id == user.organization_id).order_by(User.id))
+    rows = db.scalars(select(User).where(User.organization_id == user.organization_id).order_by(User.id)).unique()
     return [to_out(u) for u in rows]
 
 

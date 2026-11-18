@@ -1,0 +1,113 @@
+# Ejemplo de produccion en un solo servidor. Copia .env.prod.example a .env.prod y completa los secretos:
+#   docker compose -f infra/prod/docker-compose.prod.yml --env-file infra/prod/.env.prod up -d --build
+# Antes del primer arranque: crear el rol orbit_app, correr las migraciones y `python -m app.preflight` (ver docs/DEPLOYMENT.md).
+# No es una configuracion validada para multiples organizaciones; falta la auditoria independiente.
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+psycopg://orbit_app:${ORBIT_APP_PASSWORD:?define ORBIT_APP_PASSWORD}@db:5432/orbit
+  MIGRATION_DATABASE_URL: postgresql+psycopg://orbit:${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD}@db:5432/orbit
+  SECRET_KEY: ${SECRET_KEY:?define SECRET_KEY}
+  FILE_KEY: ${FILE_KEY:?define FILE_KEY}
+  METRICS_TOKEN: ${METRICS_TOKEN:?define METRICS_TOKEN}
+  COOKIE_SECURE: "true"
+  ALLOW_ORG_SIGNUP: "false"
+  TRUSTED_PROXY_HOPS: "1"
+  PROCESS_INLINE: "false"
+  REDIS_URL: redis://redis:6379/0
+  CLAMAV_HOST: clamav
+  STORAGE_DIR: /data/storage
+  APP_URL: https://${DOMAIN:?define DOMAIN}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-no-reply@orbit.local}
+  NOTIFY_EMAIL: ${NOTIFY_EMAIL:-false}
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: orbit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD}
+      POSTGRES_DB: orbit
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orbit"]
+      interval: 10s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  clamav:
+    image: clamav/clamav:1.5
+    restart: unless-stopped
+    volumes:
+      - clamdb:/var/lib/clamav
+
+  api:
+    build: ../../backend
+    restart: unless-stopped
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${API_WORKERS:-4}", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    environment: *backend-env
+    volumes:
+      - files:/data/storage
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+
+  worker:
+    build: ../../backend
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.reminders"]
+    environment: *backend-env
+    volumes:
+      - files:/data/storage
+    depends_on:
+      db: {condition: service_healthy}
+
+  frontend:
+    build: ../../frontend
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://api:8000
+    depends_on: [api]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?define DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [api, frontend]
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    volumes:
+      - ../monitoring:/etc/prometheus:ro
+    # Solo accesible desde el propio servidor; no se publica a internet.
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    volumes:
+      - ../monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "127.0.0.1:9093:9093"
+
+volumes:
+  pgdata:
+  files:
+  clamdb:
+  caddy_data:
