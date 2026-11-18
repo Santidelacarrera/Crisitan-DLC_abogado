@@ -9,6 +9,7 @@ export default function ProfilePage() {
   const [setup, setSetup] = useState<{ secret: string; otpauth_uri: string } | null>(null);
   const [code, setCode] = useState("");
   const [current, setCurrent] = useState("");
+  const [disablePassword, setDisablePassword] = useState("");
   const [next, setNext] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,9 +37,10 @@ export default function ProfilePage() {
           <h2 className="font-semibold">Verificacion en dos pasos</h2>
           {me.mfa_enabled ? (
             <>
-              <p>Activa. Para desactivarla ingresa un codigo vigente.</p>
+              <p>Activa. Para desactivarla ingresa tu contrasena y un codigo vigente.</p>
+              <input className="input" type="password" autoComplete="current-password" placeholder="Contrasena" value={disablePassword} onChange={(e) => setDisablePassword(e.target.value)} />
               <input className="input" inputMode="numeric" placeholder="Codigo" value={code} onChange={(e) => setCode(e.target.value)} />
-              <button className="btn-ghost" onClick={() => attempt(() => api("/auth/mfa/disable", { method: "POST", json: { code } }), "Verificacion desactivada.", true)}>Desactivar</button>
+              <button className="btn-ghost" onClick={() => attempt(() => api("/auth/mfa/disable", { method: "POST", json: { code, password: disablePassword } }), "Verificacion desactivada.", true)}>Desactivar</button>
             </>
           ) : setup ? (
             <>

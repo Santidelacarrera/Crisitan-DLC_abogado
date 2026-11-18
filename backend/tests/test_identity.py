@@ -1,3 +1,5 @@
+import time
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -108,7 +110,7 @@ def test_mfa_required_on_login_once_enabled(client):
     assert r.status_code == 401 and r.json()["detail"] == "mfa_required"
     bad = other.post("/api/v1/auth/login", json={"email": "abogado@a.cl", "password": PASSWORD, "code": "000000"})
     assert bad.status_code == 401 and bad.json()["detail"] == "invalid_credentials"
-    ok = other.post("/api/v1/auth/login", json={"email": "abogado@a.cl", "password": PASSWORD, "code": totp.now()})
+    ok = other.post("/api/v1/auth/login", json={"email": "abogado@a.cl", "password": PASSWORD, "code": totp.at(time.time() + 30)})
     assert ok.status_code == 200
 
 
@@ -161,3 +163,111 @@ def test_login_is_rate_limited(client):
     bootstrap(client)
     codes = [client.post("/api/v1/auth/login", json={"email": "x@a.cl", "password": "no-importa-123456"}).status_code for _ in range(32)]
     assert codes[0] == 401 and codes[-1] == 429
+
+
+def test_totp_code_cannot_be_replayed(client):
+    bootstrap(client)
+    login(client)
+    totp = _enable_mfa(client)
+    code = totp.at(time.time() + 30)
+    creds = {"email": "abogado@a.cl", "password": PASSWORD, "code": code}
+    assert new_client().post("/api/v1/auth/login", json=creds).status_code == 200
+    assert new_client().post("/api/v1/auth/login", json=creds).status_code == 401
+
+
+def test_enabling_code_cannot_be_reused_to_log_in(client):
+    import pyotp
+
+    bootstrap(client)
+    login(client)
+    secret = client.post("/api/v1/auth/mfa/setup").json()["secret"]
+    code = pyotp.TOTP(secret).now()
+    assert client.post("/api/v1/auth/mfa/enable", json={"code": code}).status_code == 200
+    r = new_client().post("/api/v1/auth/login", json={"email": "abogado@a.cl", "password": PASSWORD, "code": code})
+    assert r.status_code == 401
+
+
+def test_disabling_mfa_needs_password_and_code(client):
+    bootstrap(client)
+    login(client)
+    totp = _enable_mfa(client)
+    code = totp.at(time.time() + 30)
+    assert client.post("/api/v1/auth/mfa/disable", json={"code": code, "password": "equivocada-12345"}).status_code == 422
+    assert client.post("/api/v1/auth/mfa/disable", json={"code": code, "password": PASSWORD}).json()["mfa_enabled"] is False
+
+
+def test_admin_can_reset_mfa_of_locked_out_user(client):
+    bootstrap(client)
+    login(client)
+    uid = client.post("/api/v1/users", json={
+        "email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"}).json()["id"]
+    sec = new_client()
+    login(sec, "s@a.cl")
+    _enable_mfa(sec)
+    pending = new_client().post("/api/v1/auth/login", json={"email": "s@a.cl", "password": PASSWORD})
+    assert pending.json()["detail"] == "mfa_required"
+    assert client.post(f"/api/v1/users/{uid}/mfa/reset").json()["mfa_enabled"] is False
+    assert login(new_client(), "s@a.cl").status_code == 200
+    assert new_client().post("/api/v1/users/1/mfa/reset").status_code == 401
+
+
+def test_settings_reject_weak_keys():
+    import pytest
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    good_file_key = "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
+    with pytest.raises(ValidationError):
+        Settings(secret_key="corta", file_key=good_file_key)
+    with pytest.raises(ValidationError):
+        Settings(secret_key="x" * 40, file_key="no-es-una-clave-fernet")
+
+
+def _token_from(outbox) -> str:
+    return outbox.sent[-1][2].split("token=")[1].split()[0]
+
+
+def test_password_reset_flow(client, outbox):
+    bootstrap(client)
+    assert client.post("/api/v1/auth/password-reset/request", json={"email": "abogado@a.cl"}).status_code == 202
+    assert outbox.sent[0][0] == "abogado@a.cl"
+    token = _token_from(outbox)
+    new_password = "nueva-clave-recuperada-1"
+    assert client.post("/api/v1/auth/password-reset/confirm", json={"token": token, "new_password": new_password}).status_code == 204
+    assert login(new_client(), password=new_password).status_code == 200
+    assert login(new_client()).status_code == 401
+    again = client.post("/api/v1/auth/password-reset/confirm", json={"token": token, "new_password": "otra-clave-distinta-12"})
+    assert again.status_code == 422
+
+
+def test_password_reset_does_not_reveal_accounts(client, outbox):
+    bootstrap(client)
+    r = client.post("/api/v1/auth/password-reset/request", json={"email": "nadie@a.cl"})
+    assert r.status_code == 202 and outbox.sent == []
+
+
+def test_password_reset_token_expires_and_new_request_invalidates_old(client, outbox):
+    from app.core.db import SessionLocal
+    from app.modules.identity.models import PasswordResetToken
+    from app.core.db import utcnow
+    from datetime import timedelta
+
+    bootstrap(client)
+    client.post("/api/v1/auth/password-reset/request", json={"email": "abogado@a.cl"})
+    first = _token_from(outbox)
+    client.post("/api/v1/auth/password-reset/request", json={"email": "abogado@a.cl"})
+    second = _token_from(outbox)
+    body = {"new_password": "nueva-clave-recuperada-1"}
+    assert client.post("/api/v1/auth/password-reset/confirm", json={"token": first, **body}).status_code == 422
+    with SessionLocal() as db:
+        for t in db.query(PasswordResetToken).all():
+            t.expires_at = utcnow() - timedelta(minutes=1)
+        db.commit()
+    assert client.post("/api/v1/auth/password-reset/confirm", json={"token": second, **body}).status_code == 422
+
+
+def test_password_reset_disabled_without_smtp(client):
+    bootstrap(client)
+    assert client.get("/api/v1/auth/features").json() == {"password_reset": False}
+    assert client.post("/api/v1/auth/password-reset/request", json={"email": "abogado@a.cl"}).status_code == 503

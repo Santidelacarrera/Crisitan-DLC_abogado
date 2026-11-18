@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import settings
 from app.main import app
+from app.modules.documents import ocr
 from tests.conftest import PASSWORD, bootstrap, login
 
 RESOLUCION = [
@@ -99,7 +100,8 @@ def test_scanned_pdf_is_flagged_not_invented(lawyer):
     pdf.new_page()
     r = upload(lawyer, pdf.tobytes())
     doc = lawyer.get(f"/api/v1/documents/{r.json()['id']}").json()
-    assert doc["status"] == "needs_ocr" and doc["extractions"] == []
+    expected = "needs_review" if ocr.available() else "needs_ocr"
+    assert doc["status"] == expected and doc["extractions"] == []
 
 
 def test_ambiguity_blocks_approval_until_resolved(lawyer):
@@ -161,3 +163,36 @@ def test_download_roundtrip_and_stored_encrypted(lawyer):
     assert lawyer.get(f"/api/v1/documents/{doc_id}/file").content == pdf
     files = [p for p in pathlib.Path(settings.storage_dir).rglob("*") if p.is_file()]
     assert files and all(not f.read_bytes().startswith(b"%PDF") for f in files)
+
+
+def test_stuck_documents_are_recovered_without_duplicating_data(lawyer):
+    from datetime import timedelta
+
+    from app.core.db import SessionLocal, utcnow
+    from app.modules.documents.models import Document, DocumentExtraction
+    from app.modules.documents.service import recover_pending
+
+    doc_id = upload(lawyer, make_pdf(RESOLUCION)).json()["id"]
+    with SessionLocal() as db:
+        doc = db.get(Document, doc_id)
+        doc.status, doc.updated_at = "processing", utcnow() - timedelta(minutes=30)
+        db.commit()
+    assert recover_pending() == 1
+    assert recover_pending() == 0
+    with SessionLocal() as db:
+        rols = db.query(DocumentExtraction).filter_by(document_id=doc_id, field="rol").count()
+        assert db.get(Document, doc_id).status == "needs_review" and rols == 1
+
+
+@pytest.mark.skipif(not ocr.available(), reason="tesseract no esta instalado en este entorno")
+def test_ocr_reads_scanned_image_and_marks_lower_confidence(lawyer):
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_text((72, 100), "ROL: C-4321-2025", fontsize=28)
+    page.insert_text((72, 160), "Santiago, 5 de junio de 2025", fontsize=28)
+    png = page.get_pixmap(dpi=150).tobytes("png")
+    r = upload(lawyer, png, "escaneo.png")
+    doc = lawyer.get(f"/api/v1/documents/{r.json()['id']}").json()
+    assert doc["status"] == "needs_review" and doc["status_detail"].startswith("ocr_applied")
+    rol = next(e for e in doc["extractions"] if e["field"] == "rol")
+    assert rol["value"] == "C-4321-2025" and rol["method"] == "ocr" and rol["confidence"] < 0.92

@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
 
 export default function Login() {
@@ -11,6 +12,11 @@ export default function Login() {
   const [needsCode, setNeedsCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [canReset, setCanReset] = useState(false);
+
+  useEffect(() => {
+    api<{ password_reset: boolean }>("/auth/features").then((f) => setCanReset(f.password_reset)).catch(() => setCanReset(false));
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,6 +59,7 @@ export default function Login() {
         )}
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         <button className="btn w-full" disabled={busy}>Ingresar</button>
+        {canReset && <Link href="/forgot-password" className="block text-sm text-brand underline">Olvide mi contrasena</Link>}
       </form>
     </div>
   );

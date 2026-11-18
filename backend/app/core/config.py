@@ -1,3 +1,5 @@
+from cryptography.fernet import Fernet
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,8 +14,34 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     session_minutes: int = 60 * 8
     allow_org_signup: bool = False
+    app_url: str = "http://localhost:3000"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str = "no-reply@orbit.local"
+    reset_token_minutes: int = 30
+    ocr_lang: str = "spa"
+    llm_enabled: bool = False
+    anthropic_api_key: str | None = None
+    llm_model: str = "claude-sonnet-5-5"
+    llm_max_tool_rounds: int = 4
+    stuck_minutes: int = 5
     max_failed_logins: int = 5
     lockout_minutes: int = 15
+
+    @field_validator("secret_key")
+    @classmethod
+    def long_secret(cls, v: str) -> str:
+        if len(v) < 32:
+            raise ValueError("SECRET_KEY debe tener al menos 32 caracteres")
+        return v
+
+    @field_validator("file_key")
+    @classmethod
+    def valid_fernet_key(cls, v: str) -> str:
+        Fernet(v.encode())
+        return v
 
 
 settings = Settings()

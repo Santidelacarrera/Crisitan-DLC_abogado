@@ -66,6 +66,9 @@ export default function UsersPage() {
                 <td className="td">{u.is_active ? "Activo" : "Desactivado"}</td>
                 <td className="td whitespace-nowrap">
                   <button className="btn-ghost mr-1" onClick={() => resetPassword(u)}>Restablecer clave</button>
+                  {u.mfa_enabled && u.id !== me.id && (
+                    <button className="btn-ghost mr-1" onClick={() => window.confirm(`Quitar la verificacion en dos pasos de ${u.email}? Debera configurarla de nuevo.`) && attempt(() => api(`/users/${u.id}/mfa/reset`, { method: "POST" }))}>Restablecer MFA</button>
+                  )}
                   {u.is_active && u.id !== me.id && (
                     <button className="btn-ghost" onClick={() => window.confirm(`Desactivar a ${u.email}?`) && attempt(() => api(`/users/${u.id}/deactivate`, { method: "PATCH" }))}>Desactivar</button>
                   )}

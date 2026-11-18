@@ -49,7 +49,7 @@ export default function DocumentReview() {
 
       <div className="card mb-4 overflow-x-auto p-0">
         <table className="w-full">
-          <thead className="border-b"><tr><th className="th">Campo</th><th className="th">Valor</th><th className="th">Confianza</th><th className="th">Origen</th><th className="th">Estado</th><th className="th" /></tr></thead>
+          <thead className="border-b"><tr><th className="th">Campo</th><th className="th">Valor y origen</th><th className="th">Estado</th><th className="th" /></tr></thead>
           <tbody className="divide-y">
             {d.extractions?.map((e) => (
               <ExtractionRow key={e.id} e={e} docId={d.id} isLawyer={isLawyer} run={run} />
@@ -86,18 +86,17 @@ function ExtractionRow({ e, docId, isLawyer, run }: { e: Extraction; docId: numb
   return (
     <tr className={e.status === "ambiguous" ? "bg-red-50" : ""}>
       <td className="td font-medium">{e.field}</td>
-      <td className="td min-w-[11rem]">
+      <td className="td min-w-[12rem]">
         <input className="input" value={value} onChange={(ev) => setValue(ev.target.value)} onBlur={() => value !== e.value && run(() => api(base, { method: "PATCH", json: { value } }))} />
+        <div className="mt-1 max-w-xs text-xs text-slate-600">p. {e.page ?? "?"} ({e.method}, confianza {Math.round(e.confidence * 100)}%): {e.snippet}</div>
       </td>
-      <td className="td">{Math.round(e.confidence * 100)}%</td>
-      <td className="td min-w-[16rem] max-w-md text-xs text-slate-600">p. {e.page ?? "?"}: {e.snippet}</td>
       <td className="td"><Badge value={e.status} /></td>
-      <td className="td whitespace-nowrap">
+      <td className="td">
         {isLawyer && (
-          <>
+          <div className="flex flex-col gap-1 xl:flex-row">
             <button className="btn-ghost mr-1" onClick={() => run(() => api(`${base}/confirm`, { method: "POST" }))}>Confirmar</button>
             <button className="btn-ghost" onClick={() => run(() => api(`${base}/reject`, { method: "POST" }))}>Rechazar</button>
-          </>
+          </div>
         )}
       </td>
     </tr>

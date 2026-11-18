@@ -30,7 +30,9 @@ Abrir http://localhost:3000; las llamadas a `/api` se redirigen al backend en el
 
 Worker de recordatorios (opcional): `docker compose --profile app up --build worker api` con `backend/.env` definido.
 
+Variables opcionales en `backend/.env`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `APP_URL` (recuperacion de contrasena por correo); `LLM_ENABLED`, `ANTHROPIC_API_KEY`, `LLM_MODEL` (asistente con modelo de lenguaje; leer docs/SECURITY.md antes de activarlo); `OCR_LANG`. El OCR requiere Tesseract (incluido en la imagen Docker del backend).
+
 Documentacion de la API: `/api/docs`. Primer usuario: `POST /api/v1/auth/bootstrap` (solo mientras no exista ninguna organizacion).
 
 ## Documentos
-[ARCHITECTURE](docs/ARCHITECTURE.md), [JUDICIAL_INTEGRATION](docs/JUDICIAL_INTEGRATION.md), [SECURITY](docs/SECURITY.md), [ROADMAP](ROADMAP.md).
+[ARCHITECTURE](docs/ARCHITECTURE.md), [JUDICIAL_INTEGRATION](docs/JUDICIAL_INTEGRATION.md), [DATABASE](docs/DATABASE.md), [SECURITY](docs/SECURITY.md), [ROADMAP](ROADMAP.md).

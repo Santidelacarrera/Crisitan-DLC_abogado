@@ -45,7 +45,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     <MeContext.Provider value={me}>
       <div className="flex min-h-screen">
-        <aside className="w-56 shrink-0 bg-brand p-4 text-white">
+        <aside className="w-44 shrink-0 bg-brand p-3 text-white lg:w-56 lg:p-4">
           <div className="mb-6 text-lg font-semibold tracking-wide">ORBIT LEGAL</div>
           <nav className="space-y-1">
             {NAV.filter((n) => !n.permission || can(me, n.permission)).map((n) => {
@@ -73,7 +73,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-4 lg:p-6">{children}</main>
       </div>
     </MeContext.Provider>
   );

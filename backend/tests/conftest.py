@@ -1,6 +1,8 @@
 import os
 
-os.environ["DATABASE_URL"] = "postgresql+psycopg://orbit:orbit_dev@localhost:5433/orbit_test"
+os.environ["DATABASE_URL"] = os.environ.get(
+    "TEST_DATABASE_URL", "postgresql+psycopg://orbit:orbit_dev@localhost:5433/orbit_test"
+)
 os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-bytes!!")
 os.environ["COOKIE_SECURE"] = "false"
 os.environ.setdefault("FILE_KEY", "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=")
@@ -10,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.db import Base, engine
+from app.core.mail import get_mailer
 from app.main import app
 from app.modules.audit import models as _a  # noqa: F401
 from app.modules.calendar import models as _cal  # noqa: F401
@@ -48,3 +51,21 @@ def login(client: TestClient, email="abogado@a.cl", password=PASSWORD):
     if r.status_code == 200:
         client.headers["x-csrf-token"] = client.cookies["orbit_csrf"]
     return r
+
+
+class OutboxMailer:
+    """Doble de prueba: guarda los mensajes en memoria en lugar de enviarlos por SMTP."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, str]] = []
+
+    def send(self, to: str, subject: str, body: str) -> None:
+        self.sent.append((to, subject, body))
+
+
+@pytest.fixture
+def outbox():
+    box = OutboxMailer()
+    app.dependency_overrides[get_mailer] = lambda: box
+    yield box
+    app.dependency_overrides.pop(get_mailer, None)

@@ -1,3 +1,8 @@
+import hashlib
+import logging
+import secrets
+from datetime import timedelta
+
 import pyotp
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
@@ -5,7 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.db import get_db
+from app.core.db import get_db, utcnow
+from app.core.mail import Mailer, get_mailer
 from app.core.ratelimit import limit
 from app.core.security import (
     create_session_token, encrypt_secret, hash_password, new_csrf_token, verify_password,
@@ -14,12 +20,14 @@ from app.modules.audit import service as audit
 from app.modules.audit.models import AuditLog
 from app.modules.identity import service
 from app.modules.identity.deps import CSRF_COOKIE, SESSION_COOKIE, current_user, require
-from app.modules.identity.models import Organization, Role, User
+from app.modules.identity.models import Organization, PasswordResetToken, Role, User
 from app.modules.identity.schemas import (
-    BootstrapIn, CodeIn, LoginIn, PasswordChangeIn, PasswordResetIn, RoleIn, UserCreateIn, UserOut,
+    BootstrapIn, CodeIn, LoginIn, MfaDisableIn, PasswordChangeIn, PasswordResetIn, RoleIn, UserCreateIn,
+    ResetConfirmIn, ResetRequestIn, UserOut,
 )
 
 router = APIRouter()
+log = logging.getLogger("orbit.auth")
 
 
 def to_out(user: User) -> UserOut:
@@ -171,7 +179,7 @@ def audit_log(
     ]
 
 
-@router.post("/auth/mfa/setup")
+@router.post("/auth/mfa/setup", dependencies=[Depends(limit("account", 10, 60))])
 def mfa_setup(user: User = Depends(current_user), db: Session = Depends(get_db)):
     if user.mfa_enabled:
         raise HTTPException(status.HTTP_409_CONFLICT, "mfa_already_enabled")
@@ -182,7 +190,7 @@ def mfa_setup(user: User = Depends(current_user), db: Session = Depends(get_db))
     return {"secret": secret, "otpauth_uri": uri}
 
 
-@router.post("/auth/mfa/enable", response_model=UserOut)
+@router.post("/auth/mfa/enable", response_model=UserOut, dependencies=[Depends(limit("account", 10, 60))])
 def mfa_enable(body: CodeIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     if not service.mfa_code_valid(user, body.code):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_code")
@@ -192,9 +200,10 @@ def mfa_enable(body: CodeIn, request: Request, user: User = Depends(current_user
     return to_out(user)
 
 
-@router.post("/auth/mfa/disable", response_model=UserOut)
-def mfa_disable(body: CodeIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    if not user.mfa_enabled or not service.mfa_code_valid(user, body.code):
+@router.post("/auth/mfa/disable", response_model=UserOut, dependencies=[Depends(limit("account", 10, 60))])
+def mfa_disable(body: MfaDisableIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    # Pedir tambien la contrasena evita que una sesion robada apague el segundo factor.
+    if not user.mfa_enabled or not verify_password(body.password, user.password_hash) or not service.mfa_code_valid(user, body.code):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_code")
     user.mfa_enabled, user.mfa_secret_enc = False, None
     audit.record(db, "auth.mfa_disabled", org_id=user.organization_id, actor_id=user.id, ip=_ip(request))
@@ -202,7 +211,7 @@ def mfa_disable(body: CodeIn, request: Request, user: User = Depends(current_use
     return to_out(user)
 
 
-@router.post("/auth/password", response_model=UserOut)
+@router.post("/auth/password", response_model=UserOut, dependencies=[Depends(limit("account", 10, 60))])
 def change_password(
     body: PasswordChangeIn, request: Request, response: Response,
     user: User = Depends(current_user), db: Session = Depends(get_db),
@@ -255,3 +264,70 @@ def change_role(
                  entity="user", entity_id=target.id, detail={"role": body.role}, ip=_ip(request))
     db.commit()
     return to_out(target)
+
+
+@router.post("/users/{user_id}/mfa/reset", response_model=UserOut)
+def reset_mfa(
+    user_id: int, request: Request,
+    actor: User = Depends(require("users:manage")), db: Session = Depends(get_db),
+):
+    target = _managed_user(db, actor, user_id)
+    target.mfa_enabled, target.mfa_secret_enc, target.mfa_last_step = False, None, None
+    target.token_version += 1
+    audit.record(db, "user.mfa_reset", org_id=actor.organization_id, actor_id=actor.id,
+                 entity="user", entity_id=target.id, ip=_ip(request))
+    db.commit()
+    return to_out(target)
+
+
+@router.get("/auth/features")
+def features():
+    return {"password_reset": get_mailer() is not None}
+
+
+@router.post("/auth/password-reset/request", status_code=status.HTTP_202_ACCEPTED,
+             dependencies=[Depends(limit("reset", 5, 60))])
+def request_password_reset(
+    body: ResetRequestIn, request: Request,
+    db: Session = Depends(get_db), mailer: Mailer | None = Depends(get_mailer),
+):
+    # Respuesta identica exista o no la cuenta: no se puede enumerar usuarios.
+    if mailer is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "email_not_configured")
+    user = db.scalar(select(User).where(User.email == body.email.lower()))
+    if user is not None and user.is_active:
+        raw = secrets.token_urlsafe(32)
+        for old in db.scalars(select(PasswordResetToken).where(
+                PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))):
+            old.used_at = utcnow()
+        db.add(PasswordResetToken(
+            user_id=user.id, token_hash=hashlib.sha256(raw.encode()).hexdigest(),
+            expires_at=utcnow() + timedelta(minutes=settings.reset_token_minutes)))
+        audit.record(db, "auth.password_reset_requested", org_id=user.organization_id, actor_id=user.id,
+                     ip=_ip(request))
+        db.commit()
+        link = f"{settings.app_url}/reset-password?token={raw}"
+        try:
+            mailer.send(user.email, "Restablecer contrasena - ORBIT LEGAL",
+                        f"Usa este enlace para elegir una nueva contrasena (vence en {settings.reset_token_minutes} minutos):\n{link}\n\nSi no lo solicitaste, ignora este mensaje.")
+        except Exception:
+            log.exception("reset_email_failed")
+    return {"status": "accepted"}
+
+
+@router.post("/auth/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT,
+             dependencies=[Depends(limit("reset", 5, 60))])
+def confirm_password_reset(body: ResetConfirmIn, request: Request, db: Session = Depends(get_db)):
+    token = db.scalar(select(PasswordResetToken).where(
+        PasswordResetToken.token_hash == hashlib.sha256(body.token.encode()).hexdigest()))
+    now = utcnow()
+    if token is None or token.used_at is not None or token.expires_at < now:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_token")
+    user = db.get(User, token.user_id)
+    token.used_at = now
+    user.password_hash = hash_password(body.new_password)
+    user.token_version += 1
+    user.failed_logins, user.locked_until = 0, None
+    audit.record(db, "auth.password_reset_completed", org_id=user.organization_id, actor_id=user.id,
+                 ip=_ip(request))
+    db.commit()

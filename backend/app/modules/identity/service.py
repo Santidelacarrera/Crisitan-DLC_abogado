@@ -1,7 +1,9 @@
 from datetime import timedelta
 
-import pyotp
+import hmac
+import time
 
+import pyotp
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -68,9 +70,19 @@ def create_user(
 
 
 def mfa_code_valid(user: User, code: str | None) -> bool:
-    if not code or not user.mfa_secret_enc:
+    """Acepta +-1 paso de 30 s y rechaza reutilizar un codigo ya consumido (anti-repeticion)."""
+    code = (code or "").strip()
+    if not user.mfa_secret_enc or len(code) != 6 or not code.isdigit():
         return False
-    return pyotp.TOTP(decrypt_secret(user.mfa_secret_enc)).verify(code.strip(), valid_window=1)
+    totp = pyotp.TOTP(decrypt_secret(user.mfa_secret_enc))
+    current = int(time.time() // 30)
+    for step in (current - 1, current, current + 1):
+        if step <= (user.mfa_last_step or 0):
+            continue
+        if hmac.compare_digest(totp.at(step * 30), code):
+            user.mfa_last_step = step
+            return True
+    return False
 
 
 def authenticate(db: Session, email: str, password: str, code: str | None = None) -> User:

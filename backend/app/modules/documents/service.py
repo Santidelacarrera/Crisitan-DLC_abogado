@@ -1,12 +1,15 @@
 import hashlib
 from collections import Counter
 
-from sqlalchemy import select
+from datetime import timedelta
+
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.core.db import SessionLocal
+from app.core.config import settings
+from app.core.db import SessionLocal, utcnow
 from app.modules.cases.models import LegalCase
-from app.modules.documents import text as doctext
+from app.modules.documents import ocr, text as doctext
 from app.modules.documents.extractors import extract_candidates
 from app.modules.documents.models import Document, DocumentChunk, DocumentExtraction
 from app.modules.documents.storage import storage
@@ -33,27 +36,36 @@ def process_document(document_id: int) -> None:
 
 
 def _process(db: Session, doc: Document) -> None:
-    doc.status = "processing"
+    doc.status, doc.status_detail = "processing", None
+    # Reprocesar (recuperacion o motor OCR nuevo) parte de cero para no duplicar datos.
+    db.execute(delete(DocumentExtraction).where(DocumentExtraction.document_id == doc.id))
+    db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == doc.id))
     data = storage.get(doc.storage_key)
     pages, needs_ocr = doctext.extract_pages(data, doc.mime)
     doc.page_count = len(pages)
+    ocr_pages: set[int] = set()
+    if needs_ocr and ocr.available():
+        pages, ocr_pages = ocr.fill_missing_pages(data, doc.mime, pages)
+        needs_ocr = False
     if needs_ocr:
-        # El motor OCR aun no esta integrado: no se inventa texto, el documento queda marcado.
-        doc.status = "needs_ocr"
-        doc.status_detail = "ocr_not_implemented"
+        # Sin motor OCR no se inventa texto: el documento queda marcado a la espera.
+        doc.status, doc.status_detail = "needs_ocr", "ocr_engine_unavailable"
         if not any(pages):
             return
     else:
         doc.status = "needs_review"
+        if ocr_pages:
+            doc.status_detail = "ocr_applied: revisar el texto reconocido"
 
     candidates = extract_candidates(pages)
     by_field = Counter(c.field for c in candidates if c.field in SINGLE_VALUE_FIELDS)
     for c in candidates:
         ambiguous = by_field[c.field] > 1
+        from_ocr = c.page in ocr_pages
         db.add(DocumentExtraction(
             organization_id=doc.organization_id, document_id=doc.id, field=c.field, value=c.value,
-            confidence=c.confidence, page=c.page, snippet=c.snippet,
-            status="ambiguous" if ambiguous else "proposed",
+            confidence=round(c.confidence * (0.8 if from_ocr else 1), 3), page=c.page, snippet=c.snippet,
+            status="ambiguous" if ambiguous else "proposed", method="ocr" if from_ocr else "rule",
         ))
     doc.suggested_case_id = _suggest_case(db, doc, candidates)
     _store_chunks(db, doc, pages)
@@ -81,3 +93,15 @@ def _store_chunks(db: Session, doc: Document, pages: list[str]) -> None:
             if piece:
                 db.add(DocumentChunk(organization_id=doc.organization_id, document_id=doc.id,
                                      page=number, text=piece))
+
+
+def recover_pending() -> int:
+    """Reprocesa lo que quedo atascado (caida del proceso) y lo que esperaba un motor OCR ahora disponible."""
+    cutoff = utcnow() - timedelta(minutes=settings.stuck_minutes)
+    with SessionLocal() as db:
+        stuck = db.scalars(select(Document.id).where(
+            Document.status.in_(("uploaded", "processing")), Document.updated_at < cutoff)).all()
+        waiting_ocr = db.scalars(select(Document.id).where(Document.status == "needs_ocr")).all() if ocr.available() else []
+    for document_id in [*stuck, *waiting_ocr]:
+        process_document(document_id)
+    return len(stuck) + len(waiting_ocr)

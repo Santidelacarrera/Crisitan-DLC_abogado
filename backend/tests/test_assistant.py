@@ -84,3 +84,95 @@ def test_tool_calls_are_audited(lawyer):
     ask(lawyer, "muestrame las tareas pendientes")
     actions = [a["action"] for a in lawyer.get("/api/v1/audit").json()]
     assert "assistant.tool_call" in actions
+
+
+def _llm_with(script):
+    """Cliente real de Anthropic con transporte simulado: valida la forma de las peticiones sin llamar a la API."""
+    import httpx
+
+    from app.modules.assistant.llm import AnthropicClient
+
+    requests: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        body = json.loads(request.content)
+        requests.append({"headers": dict(request.headers), "body": body})
+        return httpx.Response(200, json=script(len(requests), body))
+
+    return AnthropicClient(transport=httpx.MockTransport(handler)), requests
+
+
+@pytest.fixture
+def use_llm():
+    from app.modules.assistant.llm import get_llm
+
+    def install(client):
+        app.dependency_overrides[get_llm] = lambda: client
+
+    yield install
+    app.dependency_overrides.pop(get_llm, None)
+
+
+def test_llm_mode_runs_tools_with_user_permissions_and_cites_sources(lawyer, use_llm, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "anthropic_api_key", "sk-test-not-real")
+    new_case(lawyer, materia="civil")
+
+    def script(call, body):
+        if call == 1:
+            return {"stop_reason": "tool_use", "content": [
+                {"type": "tool_use", "id": "tu_1", "name": "count_cases", "input": {"materia": "civil"}}]}
+        result = next(b for b in body["messages"][-1]["content"] if b["type"] == "tool_result")
+        assert '"count": 1' in result["content"]
+        return {"stop_reason": "end_turn", "content": [{"type": "text", "text": "Tienes 1 causa civil."}]}
+
+    client, requests = _llm_with(script)
+    use_llm(client)
+    reply = ask(lawyer, "cuantas causas civiles tengo")
+    assert reply["mode"] == "llm" and reply["answer"] == "Tienes 1 causa civil."
+    assert reply["sources"] == [{"type": "cases_query"}] and reply["grounded"] is True
+    assert requests[0]["headers"]["x-api-key"] == "sk-test-not-real"
+    assert {t["name"] for t in requests[0]["body"]["tools"]} >= {"count_cases", "case_chronology"}
+
+
+def test_llm_cannot_use_tools_outside_user_permissions_or_see_hidden_cases(lawyer, use_llm):
+    case_id = new_case(lawyer, is_restricted=True)
+    lawyer.post("/api/v1/users", json={
+        "email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
+    sec = TestClient(app)
+    login(sec, "s@a.cl")
+    seen = {}
+
+    def script(call, body):
+        if call == 1:
+            return {"stop_reason": "tool_use", "content": [
+                {"type": "tool_use", "id": "tu_1", "name": "case_chronology", "input": {"case_id": case_id}},
+                {"type": "tool_use", "id": "tu_2", "name": "borrar_todo", "input": {}}]}
+        seen["results"] = body["messages"][-1]["content"]
+        return {"stop_reason": "end_turn", "content": [{"type": "text", "text": "No tengo acceso a ese expediente."}]}
+
+    client, _ = _llm_with(script)
+    use_llm(client)
+    reply = ask(sec, "dame la cronologia")
+    assert all(r.get("is_error") for r in seen["results"])
+    assert "Reservada" not in str(seen["results"]) and reply["grounded"] is False
+
+
+def test_llm_failure_falls_back_to_rules_and_says_so(lawyer, use_llm):
+    import httpx
+
+    from app.modules.assistant.llm import AnthropicClient
+
+    use_llm(AnthropicClient(transport=httpx.MockTransport(lambda r: httpx.Response(500))))
+    reply = ask(lawyer, "muestrame las tareas pendientes")
+    assert reply["mode"] == "rules" and reply["notice"].startswith("llm_unavailable")
+
+
+def test_llm_is_disabled_by_default(lawyer):
+    from app.modules.assistant.llm import get_llm
+
+    assert get_llm() is None
+    assert ask(lawyer, "muestrame las tareas pendientes")["mode"] == "rules"
