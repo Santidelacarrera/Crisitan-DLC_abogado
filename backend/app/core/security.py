@@ -2,6 +2,7 @@ import secrets
 from datetime import timedelta
 
 import jwt
+from cryptography.fernet import Fernet
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 
@@ -24,10 +25,18 @@ def verify_password(password: str, password_hash: str | None) -> bool:
         return False
 
 
-def create_session_token(user_id: int, org_id: int) -> str:
+def encrypt_secret(value: str) -> str:
+    return Fernet(settings.file_key.encode()).encrypt(value.encode()).decode()
+
+
+def decrypt_secret(value: str) -> str:
+    return Fernet(settings.file_key.encode()).decrypt(value.encode()).decode()
+
+
+def create_session_token(user_id: int, org_id: int, version: int) -> str:
     exp = utcnow() + timedelta(minutes=settings.session_minutes)
     return jwt.encode(
-        {"sub": str(user_id), "org": org_id, "exp": exp}, settings.secret_key, algorithm="HS256"
+        {"sub": str(user_id), "org": org_id, "tv": version, "exp": exp}, settings.secret_key, algorithm="HS256"
     )
 
 

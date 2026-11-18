@@ -27,6 +27,9 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     user = db.get(User, int(claims["sub"]))
     if user is None or not user.is_active or user.organization_id != claims["org"]:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not_authenticated")
+    # Cambiar la contrasena sube token_version y revoca las sesiones anteriores.
+    if claims.get("tv") != user.token_version:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not_authenticated")
     return user
 
 

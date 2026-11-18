@@ -4,6 +4,24 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 class LoginIn(BaseModel):
     email: EmailStr
     password: str
+    code: str | None = Field(default=None, max_length=10)
+
+
+class CodeIn(BaseModel):
+    code: str = Field(min_length=6, max_length=10)
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=12, max_length=128)
+
+
+class PasswordResetIn(BaseModel):
+    new_password: str = Field(min_length=12, max_length=128)
+
+
+class RoleIn(BaseModel):
+    role: str
 
 
 class BootstrapIn(BaseModel):
@@ -27,5 +45,6 @@ class UserOut(BaseModel):
     email: EmailStr
     full_name: str
     is_active: bool
+    mfa_enabled: bool = False
     roles: list[str] = []
     permissions: list[str] = []

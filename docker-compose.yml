@@ -19,5 +19,34 @@ services:
     ports:
       - "6380:6379"
 
+  # Los servicios api y worker son opcionales en desarrollo: docker compose --profile app up --build
+  api:
+    profiles: ["app"]
+    build: ./backend
+    env_file: &backend_env_file
+      - path: ./backend/.env
+        required: false
+    environment: &backend_env
+      DATABASE_URL: postgresql+psycopg://orbit:orbit_dev@db:5432/orbit
+      STORAGE_DIR: /data/storage
+    volumes:
+      - files:/data/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  worker:
+    profiles: ["app"]
+    build: ./backend
+    command: ["python", "-m", "app.workers.reminders"]
+    env_file: *backend_env_file
+    environment: *backend_env
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:
+  files:

@@ -8,23 +8,32 @@ const MeContext = createContext<Me | null>(null);
 export const useMe = () => useContext(MeContext)!;
 export const can = (me: Me, permission: string) => me.permissions.includes(permission);
 
-const NAV = [
+const NAV: { href: string; label: string; permission?: string }[] = [
   { href: "/", label: "Panel" },
   { href: "/cases", label: "Expedientes" },
   { href: "/clients", label: "Clientes" },
   { href: "/documents", label: "Documentos" },
   { href: "/calendar", label: "Calendario" },
+  { href: "/judicial", label: "Judicial Intelligence", permission: "judicial:query" },
   { href: "/assistant", label: "ORBIT AI" },
+  { href: "/users", label: "Usuarios y permisos", permission: "users:manage" },
+  { href: "/audit", label: "Auditoria", permission: "audit:read" },
 ];
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
+  const [unread, setUnread] = useState(0);
   const router = useRouter();
   const path = usePathname();
 
   useEffect(() => {
     api<Me>("/auth/me").then(setMe).catch(() => router.replace("/login"));
   }, [router]);
+
+  useEffect(() => {
+    if (!me) return;
+    api<unknown[]>("/notifications").then((n) => setUnread(n.length)).catch(() => setUnread(0));
+  }, [me, path]);
 
   if (!me) return <div className="p-8 text-sm text-slate-500">Cargando...</div>;
 
@@ -39,7 +48,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <aside className="w-56 shrink-0 bg-brand p-4 text-white">
           <div className="mb-6 text-lg font-semibold tracking-wide">ORBIT LEGAL</div>
           <nav className="space-y-1">
-            {NAV.map((n) => {
+            {NAV.filter((n) => !n.permission || can(me, n.permission)).map((n) => {
               const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
               return (
                 <Link
@@ -55,6 +64,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <div className="mt-8 border-t border-white/20 pt-4 text-xs">
             <div className="font-medium">{me.full_name}</div>
             <div className="opacity-70">{me.roles.join(", ")}</div>
+            <Link href="/notifications" className="mt-2 block underline opacity-80 hover:opacity-100">
+              Notificaciones{unread > 0 && ` (${unread})`}
+            </Link>
+            <Link href="/profile" className="block underline opacity-80 hover:opacity-100">Mi cuenta</Link>
             <button onClick={logout} className="mt-2 underline opacity-80 hover:opacity-100">
               Salir
             </button>

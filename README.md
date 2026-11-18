@@ -28,6 +28,8 @@ cd frontend; npm install; npm run dev
 
 Abrir http://localhost:3000; las llamadas a `/api` se redirigen al backend en el puerto 8000.
 
+Worker de recordatorios (opcional): `docker compose --profile app up --build worker api` con `backend/.env` definido.
+
 Documentacion de la API: `/api/docs`. Primer usuario: `POST /api/v1/auth/bootstrap` (solo mientras no exista ninguna organizacion).
 
 ## Documentos

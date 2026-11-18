@@ -1,11 +1,13 @@
 from datetime import timedelta
 
+import pyotp
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.db import utcnow
-from app.core.security import hash_password, verify_password
+from app.core.security import decrypt_secret, hash_password, verify_password
 from app.modules.identity.models import Organization, Permission, Role, User
 from app.modules.identity.permissions import ALL_PERMISSIONS, DEFAULT_ROLES
 
@@ -65,7 +67,13 @@ def create_user(
     return user
 
 
-def authenticate(db: Session, email: str, password: str) -> User:
+def mfa_code_valid(user: User, code: str | None) -> bool:
+    if not code or not user.mfa_secret_enc:
+        return False
+    return pyotp.TOTP(decrypt_secret(user.mfa_secret_enc)).verify(code.strip(), valid_window=1)
+
+
+def authenticate(db: Session, email: str, password: str, code: str | None = None) -> User:
     user = db.scalar(select(User).where(User.email == email.lower()))
     now = utcnow()
     if user and user.locked_until and user.locked_until > now:
@@ -78,6 +86,15 @@ def authenticate(db: Session, email: str, password: str) -> User:
                 user.locked_until = now + timedelta(minutes=settings.lockout_minutes)
                 user.failed_logins = 0
         raise AuthError("invalid")
+    if user.mfa_enabled:
+        if not code:
+            raise AuthError("mfa_required")
+        if not mfa_code_valid(user, code):
+            user.failed_logins += 1
+            if user.failed_logins >= settings.max_failed_logins:
+                user.locked_until = now + timedelta(minutes=settings.lockout_minutes)
+                user.failed_logins = 0
+            raise AuthError("invalid")
     user.failed_logins = 0
     user.locked_until = None
     return user

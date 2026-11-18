@@ -87,3 +87,77 @@ def test_deactivated_user_loses_access(client):
     login(sec, "s@a.cl")
     client.patch(f"/api/v1/users/{uid}/deactivate")
     assert sec.get("/api/v1/auth/me").status_code == 401
+
+
+def _enable_mfa(c):
+    import pyotp
+
+    secret = c.post("/api/v1/auth/mfa/setup").json()["secret"]
+    totp = pyotp.TOTP(secret)
+    assert c.post("/api/v1/auth/mfa/enable", json={"code": totp.now()}).json()["mfa_enabled"] is True
+    return totp
+
+
+def test_mfa_required_on_login_once_enabled(client):
+    bootstrap(client)
+    login(client)
+    totp = _enable_mfa(client)
+
+    other = new_client()
+    r = other.post("/api/v1/auth/login", json={"email": "abogado@a.cl", "password": PASSWORD})
+    assert r.status_code == 401 and r.json()["detail"] == "mfa_required"
+    bad = other.post("/api/v1/auth/login", json={"email": "abogado@a.cl", "password": PASSWORD, "code": "000000"})
+    assert bad.status_code == 401 and bad.json()["detail"] == "invalid_credentials"
+    ok = other.post("/api/v1/auth/login", json={"email": "abogado@a.cl", "password": PASSWORD, "code": totp.now()})
+    assert ok.status_code == 200
+
+
+def test_mfa_enable_rejects_wrong_code(client):
+    bootstrap(client)
+    login(client)
+    client.post("/api/v1/auth/mfa/setup")
+    assert client.post("/api/v1/auth/mfa/enable", json={"code": "123456"}).status_code == 422
+    assert client.get("/api/v1/auth/me").json()["mfa_enabled"] is False
+
+
+def test_password_change_revokes_other_sessions(client):
+    bootstrap(client)
+    login(client)
+    other = new_client()
+    login(other)
+    new_password = "otra-clave-muy-segura-1"
+    r = client.post("/api/v1/auth/password", json={"current_password": PASSWORD, "new_password": new_password})
+    assert r.status_code == 200
+    client.headers["x-csrf-token"] = client.cookies["orbit_csrf"]
+    assert client.get("/api/v1/auth/me").status_code == 200
+    assert other.get("/api/v1/auth/me").status_code == 401
+    assert login(new_client(), password=new_password).status_code == 200
+
+
+def test_password_change_requires_current_password(client):
+    bootstrap(client)
+    login(client)
+    r = client.post("/api/v1/auth/password", json={"current_password": "equivocada-12345", "new_password": "otra-clave-muy-segura-1"})
+    assert r.status_code == 422
+
+
+def test_admin_reset_password_and_change_role(client):
+    bootstrap(client)
+    login(client)
+    uid = client.post("/api/v1/users", json={
+        "email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"}).json()["id"]
+    sec = new_client()
+    login(sec, "s@a.cl")
+    assert client.patch(f"/api/v1/users/{uid}/password", json={"new_password": "reseteada-clave-123"}).status_code == 200
+    assert sec.get("/api/v1/auth/me").status_code == 401
+    assert login(new_client(), "s@a.cl", "reseteada-clave-123").status_code == 200
+
+    assert client.patch(f"/api/v1/users/{uid}/role", json={"role": "abogado_principal"}).json()["roles"] == ["abogado_principal"]
+    assert client.patch("/api/v1/users/1/role", json={"role": "secretaria"}).status_code == 422
+    assert client.patch(f"/api/v1/users/{uid}/role", json={"role": "inexistente"}).status_code == 422
+
+
+def test_login_is_rate_limited(client):
+    bootstrap(client)
+    codes = [client.post("/api/v1/auth/login", json={"email": "x@a.cl", "password": "no-importa-123456"}).status_code for _ in range(32)]
+    assert codes[0] == 401 and codes[-1] == 429

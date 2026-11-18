@@ -24,6 +24,9 @@ PASSWORD = "clave-segura-123"
 
 @pytest.fixture(autouse=True)
 def clean_db():
+    from app.core import ratelimit
+
+    ratelimit.reset()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
 

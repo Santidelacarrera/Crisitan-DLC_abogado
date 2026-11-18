@@ -1,3 +1,4 @@
+import pyotp
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -5,13 +6,18 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.db import get_db
-from app.core.security import create_session_token, new_csrf_token
+from app.core.ratelimit import limit
+from app.core.security import (
+    create_session_token, encrypt_secret, hash_password, new_csrf_token, verify_password,
+)
 from app.modules.audit import service as audit
 from app.modules.audit.models import AuditLog
 from app.modules.identity import service
 from app.modules.identity.deps import CSRF_COOKIE, SESSION_COOKIE, current_user, require
-from app.modules.identity.models import Organization, User
-from app.modules.identity.schemas import BootstrapIn, LoginIn, UserCreateIn, UserOut
+from app.modules.identity.models import Organization, Role, User
+from app.modules.identity.schemas import (
+    BootstrapIn, CodeIn, LoginIn, PasswordChangeIn, PasswordResetIn, RoleIn, UserCreateIn, UserOut,
+)
 
 router = APIRouter()
 
@@ -22,6 +28,7 @@ def to_out(user: User) -> UserOut:
         email=user.email,
         full_name=user.full_name,
         is_active=user.is_active,
+        mfa_enabled=user.mfa_enabled,
         roles=sorted(r.name for r in user.roles),
         permissions=sorted(user.permission_codes),
     )
@@ -35,7 +42,7 @@ def _start_session(response: Response, user: User) -> None:
     max_age = settings.session_minutes * 60
     response.set_cookie(
         SESSION_COOKIE,
-        create_session_token(user.id, user.organization_id),
+        create_session_token(user.id, user.organization_id, user.token_version),
         max_age=max_age,
         httponly=True,
         secure=settings.cookie_secure,
@@ -46,7 +53,8 @@ def _start_session(response: Response, user: User) -> None:
     )
 
 
-@router.post("/auth/bootstrap", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+@router.post("/auth/bootstrap", response_model=UserOut, status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(limit("bootstrap", 10, 60))])
 def bootstrap(body: BootstrapIn, request: Request, db: Session = Depends(get_db)):
     has_orgs = db.scalar(select(func.count(Organization.id))) > 0
     if has_orgs and not settings.allow_org_signup:
@@ -66,16 +74,18 @@ def bootstrap(body: BootstrapIn, request: Request, db: Session = Depends(get_db)
     return to_out(owner)
 
 
-@router.post("/auth/login", response_model=UserOut)
+@router.post("/auth/login", response_model=UserOut, dependencies=[Depends(limit("login", 30, 60))])
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     try:
-        user = service.authenticate(db, body.email, body.password)
+        user = service.authenticate(db, body.email, body.password, body.code)
     except service.AuthError as exc:
         audit.record(
             db, "auth.login_failed", org_id=None, actor_id=None,
             detail={"email": body.email.lower(), "reason": str(exc)}, ip=_ip(request),
         )
         db.commit()
+        if str(exc) == "mfa_required":
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "mfa_required")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid_credentials")
     audit.record(db, "auth.login", org_id=user.organization_id, actor_id=user.id, ip=_ip(request))
     db.commit()
@@ -159,3 +169,89 @@ def audit_log(
          "entity_id": r.entity_id, "detail": r.detail, "created_at": r.created_at}
         for r in rows
     ]
+
+
+@router.post("/auth/mfa/setup")
+def mfa_setup(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if user.mfa_enabled:
+        raise HTTPException(status.HTTP_409_CONFLICT, "mfa_already_enabled")
+    secret = pyotp.random_base32()
+    user.mfa_secret_enc = encrypt_secret(secret)
+    db.commit()
+    uri = pyotp.TOTP(secret).provisioning_uri(name=user.email, issuer_name="ORBIT LEGAL")
+    return {"secret": secret, "otpauth_uri": uri}
+
+
+@router.post("/auth/mfa/enable", response_model=UserOut)
+def mfa_enable(body: CodeIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if not service.mfa_code_valid(user, body.code):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_code")
+    user.mfa_enabled = True
+    audit.record(db, "auth.mfa_enabled", org_id=user.organization_id, actor_id=user.id, ip=_ip(request))
+    db.commit()
+    return to_out(user)
+
+
+@router.post("/auth/mfa/disable", response_model=UserOut)
+def mfa_disable(body: CodeIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if not user.mfa_enabled or not service.mfa_code_valid(user, body.code):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_code")
+    user.mfa_enabled, user.mfa_secret_enc = False, None
+    audit.record(db, "auth.mfa_disabled", org_id=user.organization_id, actor_id=user.id, ip=_ip(request))
+    db.commit()
+    return to_out(user)
+
+
+@router.post("/auth/password", response_model=UserOut)
+def change_password(
+    body: PasswordChangeIn, request: Request, response: Response,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "wrong_password")
+    user.password_hash = hash_password(body.new_password)
+    user.token_version += 1
+    audit.record(db, "auth.password_changed", org_id=user.organization_id, actor_id=user.id, ip=_ip(request))
+    db.commit()
+    _start_session(response, user)
+    return to_out(user)
+
+
+def _managed_user(db: Session, actor: User, user_id: int) -> User:
+    target = db.get(User, user_id)
+    if target is None or target.organization_id != actor.organization_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
+    return target
+
+
+@router.patch("/users/{user_id}/password", response_model=UserOut)
+def reset_password(
+    user_id: int, body: PasswordResetIn, request: Request,
+    actor: User = Depends(require("users:manage")), db: Session = Depends(get_db),
+):
+    target = _managed_user(db, actor, user_id)
+    target.password_hash = hash_password(body.new_password)
+    target.token_version += 1
+    target.failed_logins, target.locked_until = 0, None
+    audit.record(db, "user.password_reset", org_id=actor.organization_id, actor_id=actor.id,
+                 entity="user", entity_id=target.id, ip=_ip(request))
+    db.commit()
+    return to_out(target)
+
+
+@router.patch("/users/{user_id}/role", response_model=UserOut)
+def change_role(
+    user_id: int, body: RoleIn, request: Request,
+    actor: User = Depends(require("users:manage")), db: Session = Depends(get_db),
+):
+    target = _managed_user(db, actor, user_id)
+    if target.id == actor.id:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "cannot_change_own_role")
+    role = db.scalar(select(Role).where(Role.organization_id == actor.organization_id, Role.name == body.role))
+    if role is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "unknown_role")
+    target.roles = [role]
+    audit.record(db, "user.role_changed", org_id=actor.organization_id, actor_id=actor.id,
+                 entity="user", entity_id=target.id, detail={"role": body.role}, ip=_ip(request))
+    db.commit()
+    return to_out(target)
