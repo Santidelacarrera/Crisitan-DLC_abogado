@@ -11,7 +11,7 @@ from app.core.db import get_db
 from app.modules.audit import service as audit
 from app.modules.cases.models import LegalCase
 from app.modules.cases.router import get_case, visible_cases
-from app.modules.documents import antivirus, service, text as doctext
+from app.modules.documents import antivirus, embeddings, service, text as doctext
 from app.modules.documents.models import Document, DocumentChunk, DocumentExtraction, DocumentVersion
 from app.modules.documents.storage import storage
 from app.modules.identity.deps import require
@@ -334,4 +334,34 @@ def search_documents(q: str, limit: int = 10, user: User = Depends(require("case
         .where(_visible(user), Document.status == "approved", DocumentChunk.tsv.op("@@")(query))
         .order_by(rank.desc()).limit(min(limit, 50))
     )
-    return [{"document_id": d, "page": p, "snippet": s, "score": float(r)} for d, p, s, r in db.execute(stmt)]
+    results = [{"document_id": d, "page": p, "snippet": s, "score": float(r)} for d, p, s, r in db.execute(stmt)]
+    if not embeddings.enabled():
+        return results
+    for item in results:
+        item["match"] = "texto"
+    return results + _semantic_extras(db, user, q, limit, {r["document_id"] for r in results})
+
+
+def _semantic_extras(db: Session, user: User, q: str, limit: int, already: set[int]) -> list[dict]:
+    """Documentos parecidos por significado que la busqueda textual no encontro. Son aproximados, nunca evidencia exacta:
+    van despues de las coincidencias textuales, marcados y con su similitud."""
+    try:
+        vector = embeddings.embed([q])[0]
+    except Exception:
+        return []  # sin modelo, la busqueda sigue siendo textual
+    distance = DocumentChunk.embedding.cosine_distance(vector)
+    stmt = (
+        select(DocumentChunk.document_id, DocumentChunk.page, DocumentChunk.text, (1 - distance).label("similarity"))
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .where(_visible(user), Document.status == "approved", DocumentChunk.embedding.is_not(None),
+               (1 - distance) >= settings.semantic_min_similarity)
+        .order_by(distance).limit(min(limit, 50) * 3)
+    )
+    extras: list[dict] = []
+    for document_id, page, chunk_text, similarity in db.execute(stmt):
+        if document_id in already:
+            continue
+        already.add(document_id)
+        extras.append({"document_id": document_id, "page": page, "snippet": chunk_text[:220],
+                       "score": float(similarity), "match": "semantica", "similarity": round(float(similarity), 2)})
+    return extras[:max(0, min(limit, 50))]

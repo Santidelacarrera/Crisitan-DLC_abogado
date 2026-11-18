@@ -4,6 +4,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY . .
+# INSTALL_EXTRAS="[embeddings]" agrega la busqueda semantica local; "[dev,embeddings]" para correr las pruebas.
 ARG INSTALL_EXTRAS=""
 RUN pip install --no-cache-dir ".${INSTALL_EXTRAS}"
 RUN useradd -m orbit && chown -R orbit /app

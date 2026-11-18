@@ -26,6 +26,11 @@ def plan(message: str) -> Plan | None:
     if m := re.search(r"cronolog\w*.*?(?:causa|expediente)\s*(?:n[°º]?\s*)?(\d+)", text):
         return Plan("case_chronology", {"case_id": int(m.group(1))})
 
+    # "busca audiencia de conciliacion" es una busqueda en documentos; solo es agenda si habla de fechas.
+    if re.match(r"\s*(busca|buscar|encuentra)", text) and not re.search(r"\b(hoy|ma\u00f1ana|manana|semana|pr[o\u00f3]xim\w*)\b", text):
+        if m := re.search(r"(?:busca|buscar|encuentra)\w*\s+(?:el\s+documento\s+(?:donde\s+)?(?:se\s+)?(?:menciona\s+)?)?(.{2,})", text):
+            return Plan("search_documents", {"query": m.group(1).strip(" ?.")})
+
     if re.search(r"(audiencia|reuni[oó]n|vencimiento|qu[eé] tengo|agenda)", text):
         kind = next((k for k, w in (("audiencia", "audiencia"), ("vencimiento", "vencimiento"),
                                     ("reunion", "reuni")) if w in text), None)

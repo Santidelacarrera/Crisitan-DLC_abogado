@@ -90,7 +90,7 @@ export default function CaseDetail() {
         </div>
 
         <div className="lg:col-span-3 grid gap-4 lg:grid-cols-2">
-          <EditCase key={`${c.id}-${c.admin_state}-${c.strategic_state}-${c.is_restricted}`} c={c} onSaved={caseData.reload} />
+          <EditCase c={c} onSaved={caseData.reload} />
           <Parties caseId={c.id} />
           {can(me, "private_notes:write") && <PrivateNotes caseId={c.id} />}
           {isLawyer && c.is_restricted && <AccessPanel caseId={c.id} />}

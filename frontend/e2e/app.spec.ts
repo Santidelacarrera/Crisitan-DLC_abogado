@@ -1,0 +1,170 @@
+import { expect, test } from "@playwright/test";
+import { LAWYER, SECRETARY, bootstrapOrganization, login, pdfWith, totp } from "./helpers";
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async ({ request }) => {
+  await bootstrapOrganization(request);
+});
+
+test("ingreso: rechaza credenciales invalidas y entra con las correctas", async ({ page }) => {
+  await login(page, { email: LAWYER.email, password: "clave-equivocada-123" }, undefined, { success: false });
+  await expect(page.locator('p[role="alert"]')).toContainText("Credenciales invalidas");
+  await login(page, LAWYER);
+  await expect(page.getByRole("heading", { name: "Panel" })).toBeVisible();
+  await expect(page.getByText("Usuarios y permisos")).toBeVisible();
+  await page.getByRole("button", { name: "Salir" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await page.goto("/cases");
+  await expect(page).toHaveURL(/\/login/);
+});
+
+test("flujo del abogado: cliente, expediente, documento, revision, aprobacion y busqueda", async ({ page }) => {
+  await login(page, LAWYER);
+
+  await page.goto("/clients");
+  await page.getByPlaceholder("Nombre o razon social").fill("Cliente E2E SpA");
+  await page.getByPlaceholder("RUT (opcional)").fill("11.111.111-1");
+  await page.getByRole("button", { name: "Agregar cliente" }).click();
+  await expect(page.getByRole("cell", { name: "Cliente E2E SpA" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "11111111-1" })).toBeVisible();
+
+  await page.goto("/cases");
+  await page.getByRole("button", { name: "Nuevo expediente" }).click();
+  await page.getByPlaceholder("Nombre del expediente").fill("Perez con Gonzalez E2E");
+  await page.getByLabel("Cliente", { exact: true }).selectOption({ label: "Cliente E2E SpA" });
+  await page.getByPlaceholder("ROL (C-1234-2025)").fill("C-4455-2025");
+  await page.getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByRole("link", { name: "Perez con Gonzalez E2E" })).toBeVisible();
+
+  await page.goto("/documents");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "resolucion.pdf", mimeType: "application/pdf",
+    buffer: pdfWith(["Santiago, 12 de marzo de 2025", "ROL: C-4455-2025", "Se cita a audiencia de conciliacion para el 20 de mayo de 2025"]),
+  });
+  await page.getByRole("link", { name: "resolucion.pdf" }).click();
+
+  const rolRow = page.getByRole("row").filter({ hasText: "C-4455-2025" }).first();
+  await expect(rolRow).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("needs_review").first()).toBeVisible();
+  await expect(rolRow.getByText(/p\. 1 \(rule, confianza/)).toBeVisible();
+  await expect(rolRow.getByText("proposed")).toBeVisible();
+
+  await rolRow.getByRole("button", { name: "Confirmar" }).click();
+  await expect(rolRow.getByText("confirmed")).toBeVisible();
+
+  // El documento sugiere el expediente por coincidencia exacta del ROL.
+  await expect(page.locator("select").last()).toHaveValue(/\d+/);
+  await page.getByRole("button", { name: "Aprobar e indexar" }).click();
+  await expect(page.getByText("approved").first()).toBeVisible();
+
+  await page.goto("/assistant");
+  await page.getByPlaceholder("Pregunta sobre tus expedientes").fill("busca audiencia de conciliacion");
+  await page.getByRole("button", { name: "Enviar" }).click();
+  await expect(page.getByText(/Documento \d+, pagina 1/)).toBeVisible();
+  await expect(page.getByText(/Fuentes: document/)).toBeVisible();
+});
+
+test("calendario: un evento nuevo aparece en la vista semanal", async ({ page }) => {
+  await login(page, LAWYER);
+  await page.goto("/calendar");
+  const when = new Date(Date.now() + 36 * 3600 * 1000);
+  const local = new Date(when.getTime() - when.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  await page.getByPlaceholder("Titulo").fill("Reunion con cliente E2E");
+  await page.locator('input[type="datetime-local"]').fill(local);
+  await page.getByRole("button", { name: "Agregar" }).first().click();
+  await page.getByRole("button", { name: "Semana" }).click();
+  await expect(page.getByText("Reunion con cliente E2E").first()).toBeVisible();
+  await page.getByRole("button", { name: "Mes" }).click();
+  await expect(page.getByText("Reunion con cliente E2E").first()).toBeVisible();
+});
+
+test("MFA: se activa, entrega codigos de respaldo y el ingreso pide el codigo", async ({ page, browser }) => {
+  await login(page, LAWYER);
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "Configurar" }).click();
+  const secret = (await page.locator("code").first().innerText()).trim();
+  await page.getByPlaceholder("Codigo de 6 digitos").fill(totp(secret));
+  await page.getByRole("button", { name: "Activar" }).click();
+  await expect(page.getByText("Codigos de respaldo")).toBeVisible();
+  const backup = (await page.locator("ul.font-mono li").first().innerText()).trim();
+  expect(backup).toMatch(/^[A-Z2-9]{5}-[A-Z2-9]{5}$/);
+  await page.getByRole("button", { name: "Ya los guarde" }).click();
+
+  const other = await browser.newContext();
+  const second = await other.newPage();
+  await login(second, LAWYER, undefined, { success: false });
+  await expect(second.getByLabel(/Codigo de verificacion/)).toBeVisible();
+  await second.getByLabel(/Codigo de verificacion/).fill(backup);
+  await second.getByRole("button", { name: "Ingresar" }).click();
+  await expect(second.getByRole("heading", { name: "Panel" })).toBeVisible();
+
+  // El codigo de respaldo es de un solo uso.
+  const third = await (await browser.newContext()).newPage();
+  await login(third, LAWYER, backup, { success: false });
+  await expect(third.locator('p[role="alert"]')).toContainText("Credenciales invalidas");
+
+  // Se desactiva para no afectar al resto de la serie.
+  await page.goto("/profile");
+  await page.getByPlaceholder("Contrasena", { exact: true }).fill(LAWYER.password);
+  await page.getByPlaceholder("Codigo", { exact: true }).fill(totp(secret, 1));
+  await page.getByRole("button", { name: "Desactivar" }).click();
+  await expect(page.getByRole("button", { name: "Configurar" })).toBeVisible();
+});
+
+test("la secretaria no ve ni puede hacer lo reservado al abogado", async ({ page, browser }) => {
+  await login(page, LAWYER);
+  await page.goto("/users");
+  await page.getByPlaceholder("Correo").fill(SECRETARY.email);
+  await page.getByPlaceholder("Nombre", { exact: true }).fill(SECRETARY.name);
+  await page.getByPlaceholder("Contrasena inicial").fill(SECRETARY.password);
+  await page.getByRole("button", { name: "Crear usuario" }).click();
+  await expect(page.getByText(SECRETARY.email)).toBeVisible();
+
+  // Expediente restringido: invisible para la secretaria.
+  await page.goto("/cases");
+  await page.getByRole("button", { name: "Nuevo expediente" }).click();
+  await page.getByPlaceholder("Nombre del expediente").fill("Reservado E2E");
+  await page.getByLabel("Cliente", { exact: true }).selectOption({ label: "Cliente E2E SpA" });
+  await page.getByRole("button", { name: "Crear" }).click();
+  await page.getByRole("link", { name: "Reservado E2E" }).click();
+  await page.getByLabel("Expediente restringido", { exact: false }).check();
+  await page.getByRole("button", { name: "Guardar" }).first().click();
+  await expect(page.getByText("Guardado.")).toBeVisible();
+
+  const secretaryPage = await (await browser.newContext()).newPage();
+  await login(secretaryPage, SECRETARY);
+  await expect(secretaryPage.getByRole("heading", { name: "Panel" })).toBeVisible();
+  await expect(secretaryPage.getByText("Usuarios y permisos")).toHaveCount(0);
+  await expect(secretaryPage.getByText("Auditoria")).toHaveCount(0);
+  await expect(secretaryPage.getByText("Judicial Intelligence")).toHaveCount(0);
+
+  await secretaryPage.goto("/cases");
+  await expect(secretaryPage.getByRole("link", { name: "Perez con Gonzalez E2E" })).toBeVisible();
+  await expect(secretaryPage.getByRole("link", { name: "Reservado E2E" })).toHaveCount(0);
+
+  // En un documento pendiente, la secretaria propone pero no confirma ni aprueba.
+  await secretaryPage.goto("/documents");
+  await secretaryPage.locator('input[type="file"]').setInputFiles({
+    name: "escrito.pdf", mimeType: "application/pdf", buffer: pdfWith(["Escrito de prueba de la secretaria", "ROL: C-9988-2025"]),
+  });
+  await secretaryPage.getByRole("link", { name: "escrito.pdf" }).click();
+  await expect(secretaryPage.getByText("C-9988-2025").first()).toBeVisible({ timeout: 20_000 });
+  await expect(secretaryPage.getByRole("button", { name: "Confirmar" })).toHaveCount(0);
+  await expect(secretaryPage.getByRole("button", { name: "Aprobar e indexar" })).toHaveCount(0);
+  await expect(secretaryPage.getByText("La aprobacion final la realiza el abogado.")).toBeVisible();
+});
+
+test("tablet: los controles de revision quedan dentro de la pantalla", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 768, height: 1024 } });
+  const page = await context.newPage();
+  await login(page, LAWYER);
+  await page.goto("/documents");
+  await page.getByRole("link", { name: "resolucion.pdf" }).click();
+  const confirm = page.getByRole("button", { name: "Confirmar" }).first();
+  await expect(confirm).toBeVisible();
+  const box = await confirm.boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(768);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  expect(overflow).toBe(false);
+});

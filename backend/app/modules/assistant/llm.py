@@ -72,6 +72,7 @@ class LlmClient(Protocol):
     def start(self, user_message: str) -> list: ...
     def complete(self, state: list, tools: list[dict]) -> Turn: ...
     def add_results(self, state: list, results: list[ToolResult]) -> None: ...
+    def generate(self, system: str, user: str) -> str: ...
 
 
 class AnthropicClient:
@@ -102,6 +103,20 @@ class AnthropicClient:
             state.append({"role": "assistant", "content": blocks})
         text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
         return Turn(text, calls)
+
+    def generate(self, system: str, user: str) -> str:
+        """Una respuesta de texto sin herramientas (extraccion de datos de documentos)."""
+        try:
+            response = self._http.post(
+                ANTHROPIC_URL,
+                headers={"x-api-key": settings.effective_llm_key or "", "anthropic-version": ANTHROPIC_VERSION},
+                json={"model": settings.effective_llm_model, "max_tokens": 1500, "system": system,
+                      "messages": [{"role": "user", "content": user}]},
+            )
+            response.raise_for_status()
+            return "".join(b.get("text", "") for b in response.json().get("content", []) if b.get("type") == "text")
+        except (httpx.HTTPError, ValueError) as exc:
+            raise LlmError(type(exc).__name__) from exc
 
     def add_results(self, state: list, results: list[ToolResult]) -> None:
         blocks = []
@@ -161,6 +176,16 @@ class OpenAICompatibleClient:
         if calls:
             state.append({"role": "assistant", "content": message.get("content"), "tool_calls": message["tool_calls"]})
         return Turn((message.get("content") or "").strip(), calls)
+
+    def generate(self, system: str, user: str) -> str:
+        payload = {"model": settings.effective_llm_model, "temperature": 0, "max_tokens": 1500,
+                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        try:
+            response = self._post(payload)
+            response.raise_for_status()
+            return response.json()["choices"][0]["message"].get("content") or ""
+        except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
+            raise LlmError(type(exc).__name__) from exc
 
     def add_results(self, state: list, results: list[ToolResult]) -> None:
         for r in results:

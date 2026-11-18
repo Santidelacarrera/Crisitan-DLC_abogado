@@ -1,20 +1,51 @@
 # Roadmap y estado real (2026-11-18)
 
-Backend: 134 pruebas. En el equipo local pasan 133 (la de OCR se omite y corre en el contenedor con Tesseract); la prueba contra un ClamAV real corre solo si el contenedor `clamav` esta levantado, y la de Redis solo si hay un Redis. Frontend: 13 tests (Vitest), `tsc` y `next build` pasan; el recorrido en navegador se verifico a mano, sin pruebas E2E automatizadas. **Nada ha sido probado con documentos reales ni con la API real del LLM.**
+## Pruebas
+
+| Capa | Resultado | Notas |
+|---|---|---|
+| Backend (pytest) | 198 pasan, 16 omitidas en el equipo local | Las omitidas necesitan algo externo: Tesseract (OCR, corre en el contenedor), ClamAV real, la clave del LLM (`LLM_LIVE_TEST=1`), el modelo de embeddings (`EMBEDDINGS_TESTS=1`). Cada una se ejecuto al menos una vez con su servicio real. |
+| Frontend unitarias (Vitest) | 17 pasan | API, ingreso con MFA, rangos del calendario, formulario de expediente. |
+| Frontend E2E (Playwright + Chrome) | 6 de 6, en dos corridas seguidas | Ingreso, flujo completo del abogado, calendario, MFA con codigos de respaldo, restricciones de la secretaria, diseno en tablet. Base y puertos aislados. Un job de CI esta definido **pero no se ejecuto en CI**. |
+| Contenedor (OCR, documentos, cola) | 26 pasan | Con Tesseract 5.5 en espanol. |
+
+**Nada se probo con documentos reales de clientes ni con escaneos reales:** el OCR, las extracciones y los embeddings se midieron con documentos ficticios o generados.
+
+## Estado por fase
 
 | Fase | Estado | Detalle |
 |---|---|---|
-| 0 Arquitectura/investigacion | Hecha (preliminar) | Falta contactar al Poder Judicial y evaluar proveedores. Revision legal pendiente. |
-| 1 Fundacion | Backend hecho | Auth por cookie + CSRF, RBAC, auditoria, bloqueo por intentos. MFA TOTP, cambio de contrasena con revocacion de sesiones, restablecimiento por el administrador y limite de intentos de login. Recuperacion por correo (enlace de un solo uso, 30 min) solo si se configura SMTP; sin SMTP queda deshabilitada y la UI lo indica. Row Level Security en PostgreSQL en todas las tablas de negocio (docs/SECURITY.md). Codigos de respaldo de MFA. |
-| 2 Legal core | Backend hecho | Clientes, expedientes, acceso por expediente, historial, dashboard real. |
-| 3 Document intelligence | Parcial | Carga validada y cifrada, texto de PDF/DOCX/TXT, OCR con Tesseract (espanol; verificado en el contenedor con texto sintetico, no con escaneos reales; sin Tesseract el documento queda `needs_ocr`), extraccion por reglas con pagina, fragmento y confianza reducida si viene de OCR, validacion humana, busqueda de texto completo. El worker reprocesa documentos atascados. Versiones de documento (reemplazan el contenido vigente, conservan el historial y obligan a revisar y aprobar de nuevo). Antivirus opcional con ClamAV (probado contra un ClamAV real) y cola con reclamo seguro (`PROCESS_INLINE=false`). **Falta**: extraccion con LLM y embeddings. |
-| 4 Workflow | Backend hecho | Eventos, tareas, notificaciones, plazos sugeridos hasta que el abogado confirma. Un worker (`python -m app.workers.reminders`, servicio `worker` de Compose) genera recordatorios cada 60 s; verificado contra la base, sin prueba de larga duracion. Notificaciones solo dentro de la app (sin correo ni push). |
-| 5 Judicial | Parcial por diseno | Solo importacion manual (flujo asistido), snapshots, deteccion de novedades, comparacion. Sin fuente automatica: ver JUDICIAL_INTEGRATION. Sin monitoreo programado. |
-| 6 ORBIT AI | Parcial | Herramientas tipadas con permisos y fuentes. Modo por reglas (5 intenciones) por defecto. Modo LLM opcional (`LLM_ENABLED=true`, proveedor `anthropic` u `openai_compatible`): bucle de herramientas con los permisos del usuario. **Probado contra Groq con `gpt-oss-120b` y datos ficticios** (previstas 12/12, naturales 3-4/5, parafrasis 3/4, sin obedecer instrucciones escondidas en documentos ni filtrar expedientes restringidos); Anthropic solo con transporte simulado. Desactivado por defecto porque envia datos de expedientes a un tercero. No resume ni compara documentos por si solo. |
-| 7 Hardening | Parcial (ver tambien PERFORMANCE.md, legal/RIESGOS.md y el comando `python -m app.preflight`) | Cabeceras, RLS, IP real tras proxy, logs JSON con `request_id`, metricas Prometheus con token, respaldos cifrados con restauracion verificada, guia de despliegue, pruebas que impiden endpoints publicos o tablas sin RLS accidentales, CI con OCR. Rotacion de FILE_KEY, limite de intentos en Redis, alertas Prometheus probadas con promtool, retencion de respaldos. Faltan: auditoria de seguridad externa, programar los respaldos y copiarlos fuera del servidor (el operador), conectar un Alertmanager, despliegue SaaS validado. |
+| 0 Arquitectura e investigacion | Hecha (preliminar) | Borrador de solicitud a la Corporacion Administrativa en `docs/judicial/` (sin enviar). Falta evaluar proveedores terceros. |
+| 1 Fundacion | Hecha | Auth, RBAC, auditoria, MFA con codigos de respaldo, recuperacion por correo (solo con SMTP), RLS en PostgreSQL. |
+| 2 Legal core | Hecha | Clientes, expedientes (datos, partes, notas privadas, accesos), historial, panel con datos reales. |
+| 3 Document intelligence | Hecha, falta validar con datos reales | Carga validada y cifrada, antivirus opcional, texto y OCR con orientacion y calidad medidas, extraccion por reglas y **opcional con LLM verificada por cita**, validacion humana, versiones, reintentos con espera, **busqueda hibrida texto + semantica local**. |
+| 4 Workflow | Hecha | Eventos, tareas, notificaciones (app y correo generico), vistas lista/dia/semana/mes, plazos solo sugeridos. |
+| 5 Judicial | Parcial por diseno | Solo importacion manual y comparacion. Sin fuente automatica: requiere autorizacion. |
+| 6 ORBIT AI | Hecha con limites | Reglas por defecto; modo LLM opcional probado con Groq (`gpt-oss-120b`) y datos ficticios. Ver `docs/AI_RAG.md` para cifras y limites. |
+| 7 Hardening | Parcial | Verificacion previa, rendimiento medido y optimizado, metricas y alertas validadas, respaldos cifrados con restauracion verificada, rotacion de claves, archivos de produccion validados con sus herramientas. Faltan: auditoria independiente, desplegar y probar en un servidor real, programar respaldos y copias externas. |
 
-## Siguiente trabajo, por prioridad
-1. Frontend: pruebas E2E con navegador y revision en movil. El calendario ya tiene vistas lista, dia, semana y mes. La ficha de expediente ya permite editar datos, partes, notas privadas y accesos.
-2. Validar OCR con escaneos reales (calidad, rotacion, manuscritos); extraccion de datos con LLM y embeddings; decidir con asesoria legal si el modo LLM puede usarse con datos reales de clientes.
-4. Gestor de secretos/KMS; evaluacion de la calidad de respuestas del LLM; embeddings (la evaluacion actual mide 0 de 4 en parafrasis).
-5. Fuente judicial autorizada (decision de negocio/legal, no tecnica).
+## Medidas con numeros (detalle y limites en los documentos enlazados)
+
+- **Rendimiento** (`docs/PERFORMANCE.md`): 4 procesos, 20 usuarios simultaneos: 193 peticiones/s, lecturas p50 51-76 ms y p95 120-170 ms. Las escrituras tienen p95 de 1,1-1,5 s en esta maquina y no se resolvio.
+- **Asistente con LLM real**: consultas previstas 12/12, formulaciones naturales 3-4/5 (reglas: 1/5), parafrasis 3/4 (solo texto: 0/4).
+- **Embeddings locales**: vocabulario del documento 12/12; parafrasis 2/4; una de tres preguntas sin evidencia devuelve un resultado semantico aproximado marcado como tal.
+- **Extraccion con LLM**: 16 de 17 datos esperados y 0 incorrectos tras las defensas, sobre 5 documentos ficticios. Sin la defensa por contexto, el modelo obedecio una instruccion escondida en un documento.
+- **OCR**: escaneo limpio ~96 % de confianza; giros de 90/180/270 grados corregidos; una imagen degradada se marca de calidad baja y una ilegible se rechaza en vez de aceptarse.
+
+## Pendiente, por quien lo puede hacer
+
+**Tuyo (datos, decisiones, cuentas)**
+1. Escaneos reales de prueba para validar el OCR y las extracciones fuera del laboratorio.
+2. Decidir, con asesoria legal, si el modo LLM y la extraccion con LLM pueden usarse con datos de clientes. Hoy estan apagados.
+3. Revocar la clave de Groq compartida en el chat y crear otra.
+4. Enviar (tras revisarla) la solicitud a la Corporacion Administrativa; conseguir una fuente judicial autorizada.
+5. Revision legal con `docs/legal/` y una auditoria de seguridad independiente.
+
+**Del operador del servidor**
+6. Desplegar con `infra/prod/`, correr `python -m app.preflight`, programar el respaldo (`infra/backup/`), copiarlo fuera del servidor y conectar un Alertmanager.
+
+**Tecnico, sin bloqueo externo**
+7. Escrituras lentas (p95 > 1 s) en la maquina de pruebas: medir en un disco de servidor y, si persiste, revisar commits y auditoria.
+8. Modelos de embeddings mayores (mpnet 1 GB, e5-large 2,2 GB) para mejorar las parafrasis; no se probaron.
+9. Gestor de secretos / KMS; archivado o particionado de `audit_logs`; cifrado del texto extraido en la base (hoy en claro para poder buscarlo).
+10. Probar el proveedor Anthropic real (solo se probo con transporte simulado); revision en movil; ejecutar el job E2E en CI.

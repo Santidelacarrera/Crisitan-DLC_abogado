@@ -13,3 +13,7 @@ next-env.d.ts
 *.tsbuildinfo
 infra/monitoring/metrics_token
 backups/
+playwright-report/
+test-results/
+backend/storage_e2e/
+.models/

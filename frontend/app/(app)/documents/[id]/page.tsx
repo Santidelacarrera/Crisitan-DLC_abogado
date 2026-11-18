@@ -98,6 +98,9 @@ function ExtractionRow({ e, docId, isLawyer, run }: { e: Extraction; docId: numb
       <td className="td font-medium">{e.field}</td>
       <td className="td min-w-[12rem]">
         <input className="input" value={value} onChange={(ev) => setValue(ev.target.value)} onBlur={() => value !== e.value && run(() => api(base, { method: "PATCH", json: { value } }))} />
+        {e.method === "llm" && (
+          <div className="mt-1 text-xs font-medium text-violet-800">Propuesta de IA: confirma solo si la cita lo respalda</div>
+        )}
         <div className="mt-1 max-w-xs text-xs text-slate-600">p. {e.page ?? "?"} ({e.method}, confianza {Math.round(e.confidence * 100)}%): {e.snippet}</div>
       </td>
       <td className="td"><Badge value={e.status} /></td>

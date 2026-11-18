@@ -39,10 +39,13 @@ def test_counter_is_shared_between_independent_backends(with_redis):
 def test_login_is_limited_through_redis_across_requests(client, with_redis):
     bootstrap(client)
     body = {"email": "x@a.cl", "password": "no-importa-123456"}
-    codes = [client.post("/api/v1/auth/login", json=body).status_code for _ in range(32)]
-    assert codes[0] == 401 and codes[-1] == 429
+    # Ventana fija de 60 s: 65 peticiones (mas del doble del limite) caen como maximo en dos ventanas,
+    # asi que alguna supera 30 aunque el reloj cruce el cambio de minuto durante la prueba.
+    codes = [client.post("/api/v1/auth/login", json=body).status_code for _ in range(65)]
+    assert codes[0] == 401 and 429 in codes
+    assert set(codes) == {401, 429}
     keys = list(redis.Redis.from_url(REDIS_URL).scan_iter("orbit:rl:login:*"))
-    assert len(keys) == 1
+    assert 1 <= len(keys) <= 2
 
 
 def test_window_counters_expire(with_redis):

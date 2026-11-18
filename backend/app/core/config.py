@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     llm_model: str | None = None
     llm_max_tool_rounds: int = 6
     llm_extraction_enabled: bool = False
+    llm_extraction_max_chars: int = 6000
+    embeddings_enabled: bool = False
+    embeddings_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    embeddings_cache_dir: str | None = None
+    semantic_min_similarity: float = 0.38
     stuck_minutes: int = 5
     process_inline: bool = True
     max_processing_attempts: int = 4
@@ -78,6 +83,15 @@ class Settings(BaseSettings):
                 raise ValueError("LLM_ENABLED requiere LLM_API_KEY")
             if self.llm_provider == "openai_compatible" and not (self.llm_base_url and self.llm_model):
                 raise ValueError("El proveedor openai_compatible requiere LLM_BASE_URL y LLM_MODEL")
+        return self
+
+    @model_validator(mode="after")
+    def embeddings_dependency_present(self) -> "Settings":
+        if self.embeddings_enabled:
+            try:
+                import fastembed  # noqa: F401
+            except ImportError as exc:
+                raise ValueError("EMBEDDINGS_ENABLED requiere instalar: pip install '.[embeddings]'") from exc
         return self
 
     @property

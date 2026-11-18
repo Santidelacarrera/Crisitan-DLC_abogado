@@ -38,6 +38,7 @@ ROUTING = [
     ("muestrame las tareas", "pending_tasks"),
     ("busca el documento donde se menciona el pagare", "search_documents"),
     ("busca peritaje contable", "search_documents"),
+    ("busca audiencia de conciliacion", "search_documents"),
     ("cronologia de la causa 1", "case_chronology"),
     ("hazme la cronologia del expediente 2", "case_chronology"),
 ]

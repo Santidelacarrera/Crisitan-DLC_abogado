@@ -5,7 +5,7 @@ from app.core.config import settings
 from app.core.db import system_session
 from app.core.mail import get_mailer
 from app.modules.calendar.service import generate_reminders, send_email_digests
-from app.modules.documents.service import process_queue, recover_pending
+from app.modules.documents.service import embed_pending, process_queue, recover_pending
 
 QUEUE_POLL_SECONDS = 3
 HOUSEKEEPING_SECONDS = 60
@@ -23,6 +23,9 @@ def housekeeping() -> None:
             sent = send_email_digests(db, mailer)
         if sent:
             log.info("email_digests_sent=%d", sent)
+    filled = embed_pending()
+    if filled:
+        log.info("embeddings_filled=%d", filled)
     recovered = recover_pending()
     if recovered:
         log.info("documents_reprocessed=%d", recovered)

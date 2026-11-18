@@ -29,6 +29,11 @@ def test_planner_maps_questions_to_tools():
     assert plan("Muestrame las tareas pendientes").tool == "pending_tasks"
     assert plan("Cronologia de la causa 7").args == {"case_id": 7}
     assert plan("hazme un cafe") is None
+    # Una busqueda que menciona audiencias es una busqueda de documentos; con fechas, es agenda.
+    assert plan("busca audiencia de conciliacion").tool == "search_documents"
+    assert plan("busca la resolucion donde se cita a audiencia").tool == "search_documents"
+    assert plan("busca mis audiencias de esta semana").tool == "list_events"
+    assert plan("que audiencias tengo mañana").tool == "list_events"
 
 
 def test_no_tool_accepts_free_sql():

@@ -84,6 +84,9 @@ def _search(db: Session, user: User, a: SearchArgs) -> dict:
             hits = documents_api.search_documents(q=" or ".join(words), limit=5, user=user, db=db)
             broadened = bool(hits)
     result = {"hits": hits, "sources": [{"type": "document", "id": h["document_id"], "page": h["page"]} for h in hits]}
+    if any(h.get("match") == "semantica" for h in hits):
+        result["note"] = ("Las coincidencias marcadas como semantica son aproximadas por significado y pueden no responder la pregunta: "
+                          "comprueba que el fragmento realmente lo respalde antes de usarlas.")
     if broadened:
         result["note"] = "Coincidencias parciales: ningun documento contiene todas las palabras; contienen alguna de ellas."
     if not hits:

@@ -18,6 +18,10 @@ Estado real del flujo. Lo que no esta implementado se indica; nada se simula.
 6. **Extraccion por reglas** (expresiones regulares, no IA): ROL, RIT, RUC, fecha del documento, fecha de audiencia, otras fechas y
    tribunal. Cada dato guarda valor, confianza, pagina y fragmento de respaldo. Si un campo de valor unico aparece con valores
    distintos, todos quedan `ambiguous` y bloquean la aprobacion.
+   **Extraccion con LLM** (opcional, `LLM_ENABLED` y `LLM_EXTRACTION_ENABLED`): propone partes, cuantia, tipo de resolucion y materia. Cada propuesta exige una
+   **cita copiada del documento**; se descarta todo lo que no aparezca textualmente, cuyo valor no este dentro de la cita, de un campo no permitido, o que este junto a lenguaje de
+   instruccion ("ignora...", "devuelve...") en un radio de 200 caracteres. Quedan como `proposed`, con confianza fija de 0,5 (un modelo no entrega una confianza calibrada) y marcadas
+   "Propuesta de IA"; las reglas mandan en lo que ellas cubren. Solo se envia el principio del documento (`LLM_EXTRACTION_MAX_CHARS`, 6000). Un fallo del proveedor no detiene el documento.
 7. **Sugerencia de expediente** por coincidencia exacta de ROL/RIT/RUC con expedientes no restringidos; si hay mas de uno no se sugiere ninguno.
 8. **Revision humana.** La secretaria puede corregir valores y proponer el expediente; confirmar, rechazar y aprobar es del abogado.
 9. **Aprobacion** (`POST /documents/{id}/approve`): exige expediente, sin ambiguedades pendientes. Recien entonces el texto es
@@ -32,7 +36,7 @@ La auditoria registra cuantas confirmaciones se descartaron.
 
 ## No implementado
 
-- Extraccion con modelo de lenguaje y embeddings (la busqueda es solo textual).
+- La extraccion con LLM no analiza documentos largos completos (solo el principio) ni extrae fechas, plazos ni identificadores; la verificacion por cita prueba que el texto existe, no que sea cierto.
 - Deteccion de rotacion o calidad en escaneos; reintentos con espera creciente y limite para documentos que fallan siempre (hoy quedan en `failed`).
 - OCR validado con escaneos reales: solo se probo con texto generado, no con documentos judiciales fotografiados o manuscritos.
 - Extraccion de cuantias, partes y tipo de resolucion.

@@ -1,4 +1,5 @@
 import hashlib
+import logging
 from collections import Counter
 
 from datetime import timedelta
@@ -8,12 +9,14 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.db import system_session, utcnow
+from app.modules.audit import service as audit
 from app.modules.cases.models import LegalCase
-from app.modules.documents import ocr, text as doctext
+from app.modules.documents import embeddings, llm_extract, ocr, text as doctext
 from app.modules.documents.extractors import extract_candidates
 from app.modules.documents.models import Document, DocumentChunk, DocumentExtraction
 from app.modules.documents.storage import storage
 
+log = logging.getLogger("orbit.documents")
 SINGLE_VALUE_FIELDS = {"rol", "rit", "ruc", "fecha_documento", "fecha_audiencia", "tribunal"}
 CHUNK_CHARS = 1200
 
@@ -76,6 +79,7 @@ def _process(db: Session, doc: Document) -> None:
             doc.status_detail = _ocr_detail(ocr_result)
 
     candidates = extract_candidates(pages)
+    candidates += _llm_candidates(db, doc, pages, candidates)
     by_field = Counter(c.field for c in candidates if c.field in SINGLE_VALUE_FIELDS)
     for c in candidates:
         ambiguous = by_field[c.field] > 1
@@ -84,10 +88,30 @@ def _process(db: Session, doc: Document) -> None:
             organization_id=doc.organization_id, document_id=doc.id, field=c.field, value=c.value,
             confidence=round(c.confidence * (_ocr_factor(ocr_result.confidence.get(c.page)) if from_ocr else 1), 3),
             page=c.page, snippet=c.snippet,
-            status="ambiguous" if ambiguous else "proposed", method="ocr" if from_ocr else "rule",
+            status="ambiguous" if ambiguous else "proposed",
+            method="llm" if c.confidence == llm_extract.LLM_CONFIDENCE and c.field in llm_extract.ALLOWED_FIELDS else ("ocr" if from_ocr else "rule"),
         ))
     doc.suggested_case_id = _suggest_case(db, doc, candidates)
     _store_chunks(db, doc, pages)
+
+
+def _llm_candidates(db: Session, doc: Document, pages: list[str], existing) -> list:
+    """Propuestas del LLM con cita verificada. Un fallo del proveedor no detiene el procesamiento del documento."""
+    if not llm_extract.enabled():
+        return []
+    try:
+        found = llm_extract.extract(pages)
+    except Exception as exc:
+        log.warning("llm_extraction_failed document=%s reason=%s", doc.id, type(exc).__name__)
+        note = "extraccion_llm_fallida"
+        doc.status_detail = f"{doc.status_detail}; {note}" if doc.status_detail else note
+        return []
+    # Las reglas mandan: el LLM solo agrega campos que ellas no cubren (partes, cuantia, tipo de resolucion, materia).
+    taken = {(c.field, c.value.lower()) for c in existing}
+    found = [c for c in found if (c.field, c.value.lower()) not in taken]
+    audit.record(db, "document.llm_extraction", org_id=doc.organization_id, actor_id=None, entity="document",
+                 entity_id=doc.id, detail={"proposed": len(found)})
+    return found
 
 
 def _ocr_factor(page_confidence: float | None) -> float:
@@ -124,12 +148,38 @@ def _suggest_case(db: Session, doc: Document, candidates) -> int | None:
 
 
 def _store_chunks(db: Session, doc: Document, pages: list[str]) -> None:
+    chunks = []
     for number, text in enumerate(pages, start=1):
         for start in range(0, len(text), CHUNK_CHARS):
             piece = text[start: start + CHUNK_CHARS].strip()
             if piece:
-                db.add(DocumentChunk(organization_id=doc.organization_id, document_id=doc.id,
-                                     page=number, text=piece))
+                chunks.append(DocumentChunk(organization_id=doc.organization_id, document_id=doc.id,
+                                            page=number, text=piece))
+    if embeddings.enabled() and chunks:
+        try:
+            for chunk, vector in zip(chunks, embeddings.embed([c.text for c in chunks])):
+                chunk.embedding = vector
+        except Exception:
+            # Un fallo del modelo no debe perder el documento: los fragmentos quedan sin vector y el worker los rellena.
+            log.exception("embedding_failed_for_document_%s", doc.id)
+    db.add_all(chunks)
+
+
+def embed_pending(batch: int = 64) -> int:
+    """Rellena los vectores que faltan (documentos procesados antes de activar embeddings o tras un fallo del modelo)."""
+    if not embeddings.enabled():
+        return 0
+    done = 0
+    while True:
+        with system_session() as db:
+            rows = db.scalars(select(DocumentChunk).where(DocumentChunk.embedding.is_(None))
+                              .order_by(DocumentChunk.id).limit(batch)).all()
+            if not rows:
+                return done
+            for chunk, vector in zip(rows, embeddings.embed([r.text for r in rows])):
+                chunk.embedding = vector
+            db.commit()
+            done += len(rows)
 
 
 def recover_pending() -> int:

@@ -65,6 +65,10 @@ Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una
 | `CLAMAV_HOST` | No | Activa el escaneo antivirus de cada carga con clamd. Con el configurado, un escaner caido rechaza la carga (503) en lugar de aceptarla sin revisar. |
 | `CLAMAV_PORT` | No | Puerto de clamd (3310). |
 | `PROCESS_INLINE` | No | `true` (por defecto): la API procesa el documento tras subirlo. `false`: solo el worker lo hace (recomendado en produccion; el worker reclama documentos con `FOR UPDATE SKIP LOCKED`, asi que puede haber varios). |
+| `EMBEDDINGS_ENABLED` | No | Activa la busqueda semantica local (pgvector + un modelo que corre en el propio servidor; ningun texto sale). Requiere instalar con `pip install ".[embeddings]"` (o `INSTALL_EXTRAS=[embeddings]` en la imagen) y la extension `vector` en PostgreSQL. La primera carga descarga el modelo (~220 MB); el arranque lo precalienta. |
+| `EMBEDDINGS_MODEL` | No | Modelo de fastembed (por defecto `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, 384 dimensiones). Otro modelo con distinta dimension exige cambiar la columna `document_chunks.embedding` con una migracion y recalcular todo. |
+| `EMBEDDINGS_CACHE_DIR` | No | Carpeta del modelo descargado (montar un volumen para no descargarlo en cada despliegue). |
+| `SEMANTIC_MIN_SIMILARITY` | No | Similitud coseno minima para mostrar un resultado semantico (0,38; calibrada con el corpus de evaluacion, revisar con documentos reales). |
 | `STORAGE_DIR` | No | Carpeta de archivos cifrados (por defecto `storage`). Montar un volumen persistente y respaldarlo. |
 | `MAX_UPLOAD_BYTES` | No | Tamano maximo de carga (25 MB). |
 | `COOKIE_SECURE` | No | `true` en produccion (por defecto `true`). |
@@ -96,6 +100,7 @@ Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una
 | `LLM_BASE_URL` | Con `openai_compatible` | URL base, por ejemplo `https://api.groq.com/openai/v1`. |
 | `LLM_MODEL` | Con `openai_compatible` | Modelo; debe soportar llamadas a herramientas (probado: `openai/gpt-oss-120b` en Groq). Para `anthropic` el valor por defecto es `claude-sonnet-5-5`. |
 | `LLM_EXTRACTION_ENABLED` | No | Ademas de `LLM_ENABLED`, permite que el modelo proponga datos al procesar un documento (partes, cuantia, tipo de resolucion). Envia el texto completo del documento al proveedor; cada propuesta exige una cita textual verificable y la confirma el abogado. |
+| `LLM_EXTRACTION_MAX_CHARS` | No | Caracteres del documento enviados al modelo para la extraccion (6000): acota el costo y la cuota por minuto del proveedor; el resto no se analiza. |
 | `LLM_MAX_TOOL_ROUNDS` | No | Maximo de rondas de herramientas por pregunta (6). |
 
 ## Operacion

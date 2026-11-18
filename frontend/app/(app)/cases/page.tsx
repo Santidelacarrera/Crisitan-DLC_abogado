@@ -31,11 +31,11 @@ export default function CasesPage() {
       {creating && <NewCase onClose={() => { setCreating(false); cases.reload(); }} />}
       <div className="mb-3 flex gap-2">
         <input className="input max-w-xs" placeholder="Buscar nombre, caratula, ROL, RIT, RUC" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select className="input w-40" value={materia} onChange={(e) => setMateria(e.target.value)}>
+        <select className="input w-40" aria-label="Filtrar por materia" value={materia} onChange={(e) => setMateria(e.target.value)}>
           <option value="">Todas las materias</option>
           {MATERIAS.map((m) => <option key={m}>{m}</option>)}
         </select>
-        <select className="input w-40" value={state} onChange={(e) => setState(e.target.value)}>
+        <select className="input w-40" aria-label="Filtrar por estado" value={state} onChange={(e) => setState(e.target.value)}>
           <option value="">Todos los estados</option>
           {["draft", "active", "suspended", "closed", "archived"].map((s) => <option key={s}>{s}</option>)}
         </select>
@@ -82,12 +82,12 @@ function NewCase({ onClose }: { onClose: () => void }) {
 
   return (
     <form onSubmit={submit} className="card mb-4 grid grid-cols-2 gap-3">
-      <input className="input col-span-2" placeholder="Nombre del expediente" required minLength={2} value={form.name} onChange={set("name")} />
-      <select className="input" required value={form.client_id} onChange={set("client_id")}>
+      <input className="input col-span-2" aria-label="Nombre del expediente" placeholder="Nombre del expediente" required minLength={2} value={form.name} onChange={set("name")} />
+      <select className="input" aria-label="Cliente" required value={form.client_id} onChange={set("client_id")}>
         <option value="">Cliente</option>
         {clients.data?.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
-      <select className="input" value={form.materia} onChange={set("materia")}>
+      <select className="input" aria-label="Materia" value={form.materia} onChange={set("materia")}>
         <option value="">Materia</option>
         {MATERIAS.map((m) => <option key={m}>{m}</option>)}
       </select>

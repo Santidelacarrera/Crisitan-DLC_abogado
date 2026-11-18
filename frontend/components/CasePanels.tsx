@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText, type CaseRow } from "@/lib/api";
 import { can, useMe } from "@/components/Shell";
 import { ErrorBox } from "@/components/ui";
@@ -9,14 +9,26 @@ const MATERIAS = ["civil", "familia", "comercial", "laboral", "penal"];
 const ADMIN_STATES = ["draft", "active", "suspended", "closed", "archived"];
 const FORBIDDEN = "Solo el abogado puede modificar este expediente una vez activo, y los estados son de su exclusividad.";
 
+const formFrom = (c: CaseRow) => ({
+  name: c.name, materia: c.materia ?? "", rol: c.rol ?? "", rit: c.rit ?? "", ruc: c.ruc ?? "",
+  caratula: c.caratula ?? "", procedural_state: c.procedural_state ?? "", admin_state: c.admin_state,
+  is_restricted: c.is_restricted, description: c.description ?? "",
+});
+
 export function EditCase({ c, onSaved }: { c: CaseRow; onSaved: () => void }) {
   const me = useMe();
   const isLawyer = can(me, "cases:approve");
-  const [form, setForm] = useState({
-    name: c.name, materia: c.materia ?? "", rol: c.rol ?? "", rit: c.rit ?? "", ruc: c.ruc ?? "",
-    caratula: c.caratula ?? "", procedural_state: c.procedural_state ?? "", admin_state: c.admin_state,
-    is_restricted: c.is_restricted, description: c.description ?? "",
-  });
+  const [form, setForm] = useState(formFrom(c));
+  // El formulario sigue al servidor solo cuando cambia su CONTENIDO, y nunca pisa lo que el usuario esta editando:
+  // una recarga en segundo plano devuelve un objeto nuevo con los mismos datos y no debe borrar ediciones en curso.
+  const serverKey = JSON.stringify(formFrom(c));
+  const lastServerKey = useRef(serverKey);
+  useEffect(() => {
+    if (serverKey === lastServerKey.current) return;
+    setForm((current) => (JSON.stringify(current) === lastServerKey.current ? formFrom(c) : current));
+    lastServerKey.current = serverKey;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverKey]);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>

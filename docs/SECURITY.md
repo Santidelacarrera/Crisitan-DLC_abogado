@@ -28,7 +28,7 @@ Hallazgos corregidos: (1) un codigo TOTP podia reutilizarse dentro de su ventana
 Riesgos aceptados y documentados:
 - Responder `mfa_required` solo tras validar la contrasena confirma que la contrasena es correcta; es el compromiso habitual para poder pedir el segundo factor. Los intentos fallidos de contrasena y de codigo cuentan para el bloqueo.
 - El bloqueo por intentos permite que un tercero bloquee temporalmente una cuenta conociendo su correo (15 min). Se prefirio frente a permitir fuerza bruta.
-- El limite de intentos usa la IP del socket salvo que se configure `TRUSTED_PROXY_HOPS`: con N proxies de confianza se toma la N-esima entrada desde la derecha de `X-Forwarded-For` (las anteriores las controla el cliente y se ignoran). Con `REDIS_URL` el contador se comparte entre procesos y nodos (ventana fija); sin ella es en memoria y por proceso, y si Redis cae se usa el local.
+- El limite de intentos usa la IP del socket salvo que se configure `TRUSTED_PROXY_HOPS`: con N proxies de confianza se toma la N-esima entrada desde la derecha de `X-Forwarded-For` (las anteriores las controla el cliente y se ignoran). Con `REDIS_URL` el contador se comparte entre procesos y nodos (ventana fija de 60 s: en el cambio de minuto un cliente puede lograr hasta el doble del limite en un instante); sin ella es en memoria y por proceso, y si Redis cae se usa el local.
 - Revision hecha por el mismo agente que escribio el codigo: no sustituye una auditoria independiente.
 
 ## Modo LLM (opcional)
@@ -36,6 +36,14 @@ Riesgos aceptados y documentados:
 Proveedores: `anthropic` y `openai_compatible` (probado con Groq). La clave va solo en `backend/.env` o en el gestor de secretos; las pruebas normales la vacian a proposito para no heredarla ni mostrarla en errores, y las pruebas reales (`LLM_LIVE_TEST=1`) leen el `.env` directamente y usan solo datos ficticios. Una clave compartida en una conversacion o chat debe considerarse expuesta: revocarla y crear otra al terminar las pruebas.
 
 Con `LLM_ENABLED=true` las consultas del usuario y los resultados de las herramientas (datos de expedientes, fragmentos de documentos) se envian al proveedor del modelo. Eso es un tratamiento de datos por un tercero que el estudio debe evaluar (secreto profesional, Ley 19.628 y 21.719, contrato con el proveedor) antes de activarlo. Las herramientas del modelo son solo de lectura, usan los permisos del usuario que pregunta y no incluyen credenciales. El contenido de documentos se trata como datos, no como instrucciones, pero la inyeccion de instrucciones en texto de documentos es un riesgo conocido que no esta eliminado.
+
+## Extraccion con LLM (opcional)
+
+La extraccion envia el principio del texto de cada documento al proveedor del LLM (`LLM_EXTRACTION_ENABLED`, ademas de `LLM_ENABLED`) y debe evaluarse legalmente aparte del asistente. Defensas: cita textual verificada, descarte de citas con lenguaje de instruccion cercano, confianza baja fija, todo como propuesta con confirmacion del abogado y auditoria de cada corrida (sin contenido). Con el modelo real se observo que obedece instrucciones escondidas y la verificacion por cita sola no basta; la defensa por contexto es heuristica.
+
+## Embeddings (opcional)
+
+El modelo corre localmente y ningun texto sale del servidor. Los vectores se guardan en `document_chunks.embedding` bajo las mismas politicas RLS que el texto, y las consultas semanticas aplican el filtro de organizacion, expediente restringido y estado aprobado antes de ordenar. Un vector no permite reconstruir el texto exacto, pero conserva informacion semantica: se trata como dato personal igual que el texto. La descarga del modelo no se verifica (ver `docs/legal/RIESGOS.md`).
 
 ## Row Level Security (implementado, migracion 0008)
 

@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from sqlalchemy import Computed, DateTime, Float, ForeignKey, Index, String, Text, UniqueConstraint
+from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -62,6 +63,8 @@ class DocumentChunk(Base):
     tsv: Mapped[str] = mapped_column(
         TSVECTOR, Computed("to_tsvector('spanish', text)", persisted=True)
     )
+    # Solo se llena con EMBEDDINGS_ENABLED; sin el, la busqueda es unicamente textual.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(384))
 
 
 class DocumentVersion(Base):

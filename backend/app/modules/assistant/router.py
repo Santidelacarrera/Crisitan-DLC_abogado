@@ -35,7 +35,10 @@ def _answer(tool: str, result: dict) -> str:
             return "No encontre evidencia en los documentos aprobados a los que tienes acceso."
         header = ("Coincidencias parciales (ningun documento contiene todas las palabras):\n" if result.get("note")
                   else "Coincidencias en documentos aprobados:\n")
-        return header + "\n".join(f"- Documento {h['document_id']}, pagina {h['page']}: {h['snippet']}" for h in hits)
+        lines = [f"- Documento {h['document_id']}, pagina {h['page']}: {h['snippet']}"
+                 + (f" [aproximado por significado, similitud {h['similarity']}]" if h.get("match") == "semantica" else "")
+                 for h in hits]
+        return header + "\n".join(lines)
     if tool == "case_chronology":
         if not result["items"]:
             return f"El expediente {result['case']['name']} no tiene actuaciones registradas."

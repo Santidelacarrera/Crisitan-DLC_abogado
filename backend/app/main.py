@@ -1,6 +1,9 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.core import observability
+from app.modules.documents import embeddings
 
 from app.modules.assistant.router import router as assistant_router
 from app.modules.calendar.router import router as calendar_router
@@ -11,7 +14,16 @@ from app.modules.judicial.router import router as judicial_router
 from app.modules.identity.router import router as identity_router
 
 observability.configure_logging()
-app = FastAPI(title="ORBIT LEGAL", docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    if embeddings.enabled():
+        embeddings.warm_up()
+    yield
+
+
+app = FastAPI(title="ORBIT LEGAL", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
 app.add_middleware(observability.ObservabilityMiddleware)
 app.include_router(observability.router)
 
