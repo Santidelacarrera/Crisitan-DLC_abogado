@@ -1,0 +1,161 @@
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.db import get_db
+from app.core.security import create_session_token, new_csrf_token
+from app.modules.audit import service as audit
+from app.modules.audit.models import AuditLog
+from app.modules.identity import service
+from app.modules.identity.deps import CSRF_COOKIE, SESSION_COOKIE, current_user, require
+from app.modules.identity.models import Organization, User
+from app.modules.identity.schemas import BootstrapIn, LoginIn, UserCreateIn, UserOut
+
+router = APIRouter()
+
+
+def to_out(user: User) -> UserOut:
+    return UserOut(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        is_active=user.is_active,
+        roles=sorted(r.name for r in user.roles),
+        permissions=sorted(user.permission_codes),
+    )
+
+
+def _ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
+
+
+def _start_session(response: Response, user: User) -> None:
+    max_age = settings.session_minutes * 60
+    response.set_cookie(
+        SESSION_COOKIE,
+        create_session_token(user.id, user.organization_id),
+        max_age=max_age,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+    )
+    response.set_cookie(
+        CSRF_COOKIE, new_csrf_token(), max_age=max_age, secure=settings.cookie_secure, samesite="lax"
+    )
+
+
+@router.post("/auth/bootstrap", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def bootstrap(body: BootstrapIn, request: Request, db: Session = Depends(get_db)):
+    has_orgs = db.scalar(select(func.count(Organization.id))) > 0
+    if has_orgs and not settings.allow_org_signup:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "signup_disabled")
+    try:
+        owner = service.create_organization(
+            db, body.organization_name, body.email, body.full_name, body.password
+        )
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "email_taken")
+    audit.record(
+        db, "organization.created", org_id=owner.organization_id, actor_id=owner.id,
+        entity="organization", entity_id=owner.organization_id, ip=_ip(request),
+    )
+    db.commit()
+    return to_out(owner)
+
+
+@router.post("/auth/login", response_model=UserOut)
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    try:
+        user = service.authenticate(db, body.email, body.password)
+    except service.AuthError as exc:
+        audit.record(
+            db, "auth.login_failed", org_id=None, actor_id=None,
+            detail={"email": body.email.lower(), "reason": str(exc)}, ip=_ip(request),
+        )
+        db.commit()
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid_credentials")
+    audit.record(db, "auth.login", org_id=user.organization_id, actor_id=user.id, ip=_ip(request))
+    db.commit()
+    _start_session(response, user)
+    return to_out(user)
+
+
+@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(request: Request, response: Response, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    audit.record(db, "auth.logout", org_id=user.organization_id, actor_id=user.id, ip=_ip(request))
+    db.commit()
+    response.delete_cookie(SESSION_COOKIE)
+    response.delete_cookie(CSRF_COOKIE)
+
+
+@router.get("/auth/me", response_model=UserOut)
+def me(user: User = Depends(current_user)):
+    return to_out(user)
+
+
+@router.get("/users", response_model=list[UserOut])
+def list_users(user: User = Depends(require("users:manage")), db: Session = Depends(get_db)):
+    rows = db.scalars(select(User).where(User.organization_id == user.organization_id).order_by(User.id))
+    return [to_out(u) for u in rows]
+
+
+@router.post("/users", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def create_user(
+    body: UserCreateIn, request: Request,
+    actor: User = Depends(require("users:manage")), db: Session = Depends(get_db),
+):
+    try:
+        created = service.create_user(
+            db, actor.organization_id, body.email, body.full_name, body.password, body.role
+        )
+    except ValueError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "unknown_role")
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "email_taken")
+    audit.record(
+        db, "user.created", org_id=actor.organization_id, actor_id=actor.id,
+        entity="user", entity_id=created.id, detail={"role": body.role}, ip=_ip(request),
+    )
+    db.commit()
+    return to_out(created)
+
+
+@router.patch("/users/{user_id}/deactivate", response_model=UserOut)
+def deactivate_user(
+    user_id: int, request: Request,
+    actor: User = Depends(require("users:manage")), db: Session = Depends(get_db),
+):
+    target = db.get(User, user_id)
+    if target is None or target.organization_id != actor.organization_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
+    if target.id == actor.id:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "cannot_deactivate_self")
+    target.is_active = False
+    audit.record(
+        db, "user.deactivated", org_id=actor.organization_id, actor_id=actor.id,
+        entity="user", entity_id=target.id, ip=_ip(request),
+    )
+    db.commit()
+    return to_out(target)
+
+
+@router.get("/audit")
+def audit_log(
+    limit: int = 100,
+    actor: User = Depends(require("audit:read")), db: Session = Depends(get_db),
+):
+    rows = db.scalars(
+        select(AuditLog)
+        .where(AuditLog.organization_id == actor.organization_id)
+        .order_by(AuditLog.id.desc())
+        .limit(min(limit, 500))
+    )
+    return [
+        {"id": r.id, "action": r.action, "actor_id": r.actor_id, "entity": r.entity,
+         "entity_id": r.entity_id, "detail": r.detail, "created_at": r.created_at}
+        for r in rows
+    ]

@@ -1,0 +1,86 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.modules.assistant.planner import plan
+from app.modules.assistant.tools import TOOLS
+from tests.conftest import PASSWORD, bootstrap, login
+from tests.test_documents import make_pdf, new_case, upload
+
+
+@pytest.fixture
+def lawyer(client):
+    bootstrap(client)
+    login(client)
+    return client
+
+
+def ask(c, message):
+    r = c.post("/api/v1/assistant/chat", json={"message": message})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_planner_maps_questions_to_tools():
+    assert plan("Cuantas causas civiles tengo activas?").tool == "count_cases"
+    assert plan("Que audiencias tengo esta semana?").tool == "list_events"
+    assert plan("Muestrame las tareas pendientes").tool == "pending_tasks"
+    assert plan("Cronologia de la causa 7").args == {"case_id": 7}
+    assert plan("hazme un cafe") is None
+
+
+def test_no_tool_accepts_free_sql():
+    for tool in TOOLS.values():
+        assert not {"sql", "query_sql", "statement"} & set(tool.args.model_fields)
+
+
+def test_count_uses_real_data(lawyer):
+    new_case(lawyer, materia="civil", admin_state="active")
+    new_case(lawyer, materia="penal")
+    answer = ask(lawyer, "cuantas causas civiles activas tengo")
+    assert answer["tool"] == "count_cases" and "1 expedientes" in answer["answer"]
+
+
+def test_events_tomorrow(lawyer):
+    tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
+    lawyer.post("/api/v1/events", json={"kind": "audiencia", "title": "Audiencia preparatoria", "starts_at": tomorrow.isoformat()})
+    answer = ask(lawyer, "que audiencias tengo mañana")
+    assert "Audiencia preparatoria" in answer["answer"] and answer["sources"][0]["type"] == "event"
+
+
+def test_document_answers_cite_document_and_page(lawyer):
+    case_id = new_case(lawyer)
+    doc_id = upload(lawyer, make_pdf(["La demandada debe restituir el inmueble arrendado."])).json()["id"]
+    assert "No encontre evidencia" in ask(lawyer, "busca restituir inmueble")["answer"]
+    lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
+    answer = ask(lawyer, "busca restituir inmueble")
+    assert answer["sources"] == [{"type": "document", "id": doc_id, "page": 1}]
+
+
+def test_chronology_labels_external_source_as_unofficial(lawyer):
+    case_id = new_case(lawyer)
+    lawyer.post(f"/api/v1/cases/{case_id}/movements", json={"occurred_on": "2026-01-10", "description": "Presentacion de demanda"})
+    lawyer.post(f"/api/v1/judicial/cases/{case_id}/imports", json={
+        "observed_at": "2026-11-18T10:00:00Z", "state": "En tramitacion",
+        "movements": [{"occurred_on": "2026-02-01", "description": "Se admite a tramitacion"}]})
+    answer = ask(lawyer, f"cronologia de la causa {case_id}")
+    assert "no oficial" in answer["answer"] and answer["answer"].index("2026-01-10") < answer["answer"].index("2026-02-01")
+
+
+def test_assistant_respects_permissions_and_visibility(lawyer):
+    case_id = new_case(lawyer, is_restricted=True)
+    lawyer.post("/api/v1/users", json={
+        "email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
+    sec = TestClient(app)
+    login(sec, "s@a.cl")
+    r = sec.post("/api/v1/assistant/chat", json={"message": f"cronologia de la causa {case_id}"})
+    assert r.status_code == 404
+    assert ask(sec, "cuantas causas tengo")["answer"].startswith("Tienes 0")
+
+
+def test_tool_calls_are_audited(lawyer):
+    ask(lawyer, "muestrame las tareas pendientes")
+    actions = [a["action"] for a in lawyer.get("/api/v1/audit").json()]
+    assert "assistant.tool_call" in actions

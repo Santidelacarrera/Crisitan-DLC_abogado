@@ -1,0 +1,83 @@
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.db import utcnow
+from app.core.security import hash_password, verify_password
+from app.modules.identity.models import Organization, Permission, Role, User
+from app.modules.identity.permissions import ALL_PERMISSIONS, DEFAULT_ROLES
+
+
+class AuthError(Exception):
+    pass
+
+
+def _ensure_permissions(db: Session) -> dict[str, Permission]:
+    existing = {p.code: p for p in db.scalars(select(Permission))}
+    for code in ALL_PERMISSIONS:
+        if code not in existing:
+            existing[code] = Permission(code=code)
+            db.add(existing[code])
+    db.flush()
+    return existing
+
+
+def create_organization(db: Session, name: str, owner_email: str, owner_name: str, password: str) -> User:
+    perms = _ensure_permissions(db)
+    org = Organization(name=name)
+    db.add(org)
+    db.flush()
+    roles = {}
+    for role_name, codes in DEFAULT_ROLES.items():
+        roles[role_name] = Role(
+            organization_id=org.id, name=role_name, permissions=[perms[c] for c in codes]
+        )
+        db.add(roles[role_name])
+    owner = User(
+        organization_id=org.id,
+        email=owner_email.lower(),
+        full_name=owner_name,
+        password_hash=hash_password(password),
+        roles=[roles["abogado_principal"]],
+    )
+    db.add(owner)
+    db.flush()
+    return owner
+
+
+def create_user(
+    db: Session, org_id: int, email: str, full_name: str, password: str, role_name: str
+) -> User:
+    role = db.scalar(select(Role).where(Role.organization_id == org_id, Role.name == role_name))
+    if role is None:
+        raise ValueError("role_not_found")
+    user = User(
+        organization_id=org_id,
+        email=email.lower(),
+        full_name=full_name,
+        password_hash=hash_password(password),
+        roles=[role],
+    )
+    db.add(user)
+    db.flush()
+    return user
+
+
+def authenticate(db: Session, email: str, password: str) -> User:
+    user = db.scalar(select(User).where(User.email == email.lower()))
+    now = utcnow()
+    if user and user.locked_until and user.locked_until > now:
+        raise AuthError("locked")
+    ok = verify_password(password, user.password_hash if user else None)
+    if user is None or not ok or not user.is_active:
+        if user and not ok:
+            user.failed_logins += 1
+            if user.failed_logins >= settings.max_failed_logins:
+                user.locked_until = now + timedelta(minutes=settings.lockout_minutes)
+                user.failed_logins = 0
+        raise AuthError("invalid")
+    user.failed_logins = 0
+    user.locked_until = None
+    return user

@@ -1,0 +1,26 @@
+# ORBIT LEGAL
+
+Gestion juridica para abogados en Chile. Estado real de cada parte en [ROADMAP.md](ROADMAP.md).
+
+## Desarrollo local
+
+```powershell
+docker compose up -d db redis
+cd backend
+python -m venv .venv; .\.venv\Scripts\pip install -e ".[dev]"
+copy .env.example .env   # definir SECRET_KEY y FILE_KEY (Fernet)
+.\.venv\Scripts\alembic upgrade head
+.\.venv\Scripts\uvicorn app.main:app --reload
+```
+
+Tests (requieren la base `orbit_test` en el Postgres de compose):
+
+```powershell
+docker compose exec db psql -U orbit -c "CREATE DATABASE orbit_test"
+cd backend; .\.venv\Scripts\pytest -q
+```
+
+Documentacion de la API: `/api/docs`. Primer usuario: `POST /api/v1/auth/bootstrap` (solo mientras no exista ninguna organizacion).
+
+## Documentos
+[ARCHITECTURE](docs/ARCHITECTURE.md), [JUDICIAL_INTEGRATION](docs/JUDICIAL_INTEGRATION.md), [SECURITY](docs/SECURITY.md), [ROADMAP](ROADMAP.md).

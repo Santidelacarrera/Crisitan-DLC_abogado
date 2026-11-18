@@ -1,0 +1,24 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: orbit, POSTGRES_PASSWORD: orbit_dev, POSTGRES_DB: orbit_test }
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U orbit" --health-interval 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+        env:
+          SECRET_KEY: ci-secret-key-with-at-least-32-bytes!!
+          FILE_KEY: MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=

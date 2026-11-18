@@ -1,0 +1,226 @@
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Response, UploadFile, status
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.db import get_db
+from app.modules.audit import service as audit
+from app.modules.cases.models import LegalCase
+from app.modules.cases.router import get_case, visible_cases
+from app.modules.documents import service, text as doctext
+from app.modules.documents.models import Document, DocumentChunk, DocumentExtraction
+from app.modules.documents.storage import storage
+from app.modules.identity.deps import require
+from app.modules.identity.models import User
+
+router = APIRouter()
+
+
+class ValueIn(BaseModel):
+    value: str = Field(min_length=1, max_length=500)
+
+
+class CaseRef(BaseModel):
+    case_id: int
+
+
+def _visible(user: User):
+    in_visible_case = Document.case_id.in_(select(LegalCase.id).where(visible_cases(user)))
+    cond = Document.organization_id == user.organization_id
+    can_triage = {"documents:upload", "documents:approve"} & user.permission_codes
+    return cond & (or_(in_visible_case, Document.case_id.is_(None)) if can_triage else in_visible_case)
+
+
+def _get_document(db: Session, user: User, document_id: int) -> Document:
+    doc = db.scalar(select(Document).where(Document.id == document_id, _visible(user)))
+    if doc is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
+    return doc
+
+
+def _doc_out(doc: Document) -> dict:
+    return {
+        "id": doc.id, "filename": doc.filename, "mime": doc.mime, "size": doc.size, "status": doc.status,
+        "status_detail": doc.status_detail, "page_count": doc.page_count, "case_id": doc.case_id,
+        "suggested_case_id": doc.suggested_case_id, "uploaded_by_id": doc.uploaded_by_id,
+        "created_at": doc.created_at,
+    }
+
+
+def _extraction_out(e: DocumentExtraction) -> dict:
+    return {
+        "id": e.id, "field": e.field, "value": e.value, "confidence": e.confidence, "page": e.page,
+        "snippet": e.snippet, "status": e.status, "method": e.method,
+        "confirmed_by_id": e.confirmed_by_id, "confirmed_at": e.confirmed_at,
+    }
+
+
+@router.post("/documents", status_code=status.HTTP_201_CREATED)
+async def upload_document(
+    background: BackgroundTasks, file: UploadFile = File(...),
+    user: User = Depends(require("documents:upload")), db: Session = Depends(get_db),
+):
+    data = await file.read(settings.max_upload_bytes + 1)
+    if len(data) > settings.max_upload_bytes:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "file_too_large")
+    if not data:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "empty_file")
+    try:
+        mime = doctext.detect_mime(data)
+    except doctext.UnsupportedFile as exc:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc))
+
+    digest = service.sha256(data)
+    existing = db.scalar(select(Document.id).where(
+        Document.organization_id == user.organization_id, Document.sha256 == digest))
+    if existing:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"error": "duplicate", "document_id": existing})
+
+    key = f"{user.organization_id}/{digest}"
+    storage.put(key, data)
+    # Nombre solo informativo: la ruta de almacenamiento nunca deriva de el.
+    name = (file.filename or "documento").replace("\\", "/").split("/")[-1][:255]
+    doc = Document(organization_id=user.organization_id, filename=name, mime=mime, size=len(data),
+                   sha256=digest, storage_key=key, uploaded_by_id=user.id)
+    db.add(doc)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, {"error": "duplicate"})
+    audit.record(db, "document.uploaded", org_id=user.organization_id, actor_id=user.id,
+                 entity="document", entity_id=doc.id, detail={"sha256": digest, "mime": mime})
+    db.commit()
+    background.add_task(service.process_document, doc.id)
+    return _doc_out(doc)
+
+
+@router.get("/documents")
+def list_documents(
+    status_filter: str | None = None, case_id: int | None = None, limit: int = 50, offset: int = 0,
+    user: User = Depends(require("cases:read")), db: Session = Depends(get_db),
+):
+    stmt = select(Document).where(_visible(user))
+    if status_filter:
+        stmt = stmt.where(Document.status == status_filter)
+    if case_id:
+        stmt = stmt.where(Document.case_id == case_id)
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    rows = db.scalars(stmt.order_by(Document.id.desc()).limit(min(limit, 200)).offset(offset))
+    return {"total": total, "items": [_doc_out(d) for d in rows]}
+
+
+@router.get("/documents/{document_id}")
+def read_document(document_id: int, user: User = Depends(require("cases:read")), db: Session = Depends(get_db)):
+    doc = _get_document(db, user, document_id)
+    extractions = db.scalars(select(DocumentExtraction).where(DocumentExtraction.document_id == doc.id)
+                             .order_by(DocumentExtraction.id))
+    return {**_doc_out(doc), "extractions": [_extraction_out(e) for e in extractions]}
+
+
+@router.get("/documents/{document_id}/file")
+def download_document(document_id: int, user: User = Depends(require("cases:read")), db: Session = Depends(get_db)):
+    doc = _get_document(db, user, document_id)
+    audit.record(db, "document.downloaded", org_id=user.organization_id, actor_id=user.id,
+                 entity="document", entity_id=doc.id)
+    db.commit()
+    return Response(storage.get(doc.storage_key), media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="document-{doc.id}"',
+                             "X-Content-Type-Options": "nosniff"})
+
+
+def _get_extraction(db: Session, user: User, document_id: int, extraction_id: int) -> DocumentExtraction:
+    doc = _get_document(db, user, document_id)
+    e = db.get(DocumentExtraction, extraction_id)
+    if e is None or e.document_id != doc.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not_found")
+    return e
+
+
+@router.patch("/documents/{document_id}/extractions/{extraction_id}")
+def edit_extraction(
+    document_id: int, extraction_id: int, body: ValueIn,
+    user: User = Depends(require("documents:upload")), db: Session = Depends(get_db),
+):
+    e = _get_extraction(db, user, document_id, extraction_id)
+    if e.status == "confirmed" and "documents:approve" not in user.permission_codes:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
+    old = e.value
+    e.value, e.method, e.status = body.value, "manual", "proposed"
+    e.confirmed_by_id = e.confirmed_at = None
+    audit.record(db, "extraction.edited", org_id=user.organization_id, actor_id=user.id,
+                 entity="document", entity_id=document_id, detail={"field": e.field, "from": old, "to": body.value})
+    db.commit()
+    return _extraction_out(e)
+
+
+def _resolve(db: Session, user: User, document_id: int, extraction_id: int, outcome: str) -> dict:
+    e = _get_extraction(db, user, document_id, extraction_id)
+    e.status = outcome
+    e.confirmed_by_id, e.confirmed_at = user.id, datetime.now(timezone.utc)
+    audit.record(db, f"extraction.{outcome}", org_id=user.organization_id, actor_id=user.id,
+                 entity="document", entity_id=document_id, detail={"field": e.field, "value": e.value})
+    db.commit()
+    return _extraction_out(e)
+
+
+@router.post("/documents/{document_id}/extractions/{extraction_id}/confirm")
+def confirm_extraction(document_id: int, extraction_id: int,
+                       user: User = Depends(require("documents:approve")), db: Session = Depends(get_db)):
+    return _resolve(db, user, document_id, extraction_id, "confirmed")
+
+
+@router.post("/documents/{document_id}/extractions/{extraction_id}/reject")
+def reject_extraction(document_id: int, extraction_id: int,
+                      user: User = Depends(require("documents:approve")), db: Session = Depends(get_db)):
+    return _resolve(db, user, document_id, extraction_id, "rejected")
+
+
+@router.post("/documents/{document_id}/suggest-case")
+def suggest_case(document_id: int, body: CaseRef,
+                 user: User = Depends(require("documents:upload")), db: Session = Depends(get_db)):
+    doc = _get_document(db, user, document_id)
+    case = get_case(db, user, body.case_id)
+    doc.suggested_case_id = case.id
+    audit.record(db, "document.case_suggested", org_id=user.organization_id, actor_id=user.id,
+                 entity="document", entity_id=doc.id, detail={"case_id": case.id})
+    db.commit()
+    return _doc_out(doc)
+
+
+@router.post("/documents/{document_id}/approve")
+def approve_document(document_id: int, body: CaseRef,
+                     user: User = Depends(require("documents:approve")), db: Session = Depends(get_db)):
+    doc = _get_document(db, user, document_id)
+    if doc.status not in ("needs_review", "needs_ocr"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "not_reviewable")
+    pending = db.scalar(select(func.count()).select_from(DocumentExtraction).where(
+        DocumentExtraction.document_id == doc.id, DocumentExtraction.status == "ambiguous"))
+    if pending:
+        raise HTTPException(status.HTTP_409_CONFLICT, "unresolved_ambiguity")
+    case = get_case(db, user, body.case_id)
+    doc.case_id, doc.status = case.id, "approved"
+    doc.approved_by_id, doc.approved_at = user.id, datetime.now(timezone.utc)
+    audit.record(db, "document.approved", org_id=user.organization_id, actor_id=user.id,
+                 entity="document", entity_id=doc.id, detail={"case_id": case.id})
+    db.commit()
+    return _doc_out(doc)
+
+
+@router.get("/search")
+def search_documents(q: str, limit: int = 10, user: User = Depends(require("cases:read")), db: Session = Depends(get_db)):
+    # Solo documentos aprobados y de expedientes visibles: el filtro de permisos va antes del ranking.
+    query = func.websearch_to_tsquery("spanish", q)
+    rank = func.ts_rank(DocumentChunk.tsv, query)
+    headline = func.ts_headline("spanish", DocumentChunk.text, query, text("'MaxFragments=1, MaxWords=35, MinWords=10'"))
+    stmt = (
+        select(DocumentChunk.document_id, DocumentChunk.page, headline, rank)
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .where(_visible(user), Document.status == "approved", DocumentChunk.tsv.op("@@")(query))
+        .order_by(rank.desc()).limit(min(limit, 50))
+    )
+    return [{"document_id": d, "page": p, "snippet": s, "score": float(r)} for d, p, s, r in db.execute(stmt)]

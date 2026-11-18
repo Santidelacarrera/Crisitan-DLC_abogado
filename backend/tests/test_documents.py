@@ -1,0 +1,163 @@
+import io
+import pathlib
+import zipfile
+
+import pymupdf
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import settings
+from app.main import app
+from tests.conftest import PASSWORD, bootstrap, login
+
+RESOLUCION = [
+    "Santiago, 12 de marzo de 2025\n1 Juzgado Civil de Santiago\nROL: C-1234-2025\nCaratula: PEREZ / GONZALEZ",
+    "Se fija audiencia para el 20 de mayo de 2025.",
+]
+
+
+def make_pdf(pages: list[str]) -> bytes:
+    pdf = pymupdf.open()
+    for text in pages:
+        page = pdf.new_page()
+        page.insert_text((72, 72), text)
+    return pdf.tobytes()
+
+
+def make_docx(text: str) -> bytes:
+    buf = io.BytesIO()
+    body = "".join(f"<w:p><w:r><w:t>{line}</w:t></w:r></w:p>" for line in text.split("\n"))
+    xml = (
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body>{body}</w:body></w:document>"
+    )
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", xml)
+    return buf.getvalue()
+
+
+@pytest.fixture
+def lawyer(client):
+    bootstrap(client)
+    login(client)
+    return client
+
+
+@pytest.fixture
+def secretary(lawyer):
+    lawyer.post("/api/v1/users", json={
+        "email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
+    sec = TestClient(app)
+    login(sec, "s@a.cl")
+    return sec
+
+
+def upload(c, data: bytes, name="doc.pdf"):
+    return c.post("/api/v1/documents", files={"file": (name, data)})
+
+
+def fields(c, doc_id):
+    return {e["field"]: e for e in c.get(f"/api/v1/documents/{doc_id}").json()["extractions"]}
+
+
+def new_case(lawyer, **extra):
+    cid = lawyer.post("/api/v1/clients", json={"name": "Cliente"}).json()["id"]
+    return lawyer.post("/api/v1/cases", json={"name": "Caso", "client_id": cid, **extra}).json()["id"]
+
+
+def test_pdf_extraction_keeps_provenance(lawyer):
+    r = upload(lawyer, make_pdf(RESOLUCION))
+    assert r.status_code == 201
+    doc = lawyer.get(f"/api/v1/documents/{r.json()['id']}").json()
+    assert doc["status"] == "needs_review" and doc["page_count"] == 2
+    ex = {e["field"]: e for e in doc["extractions"]}
+    assert ex["rol"]["value"] == "C-1234-2025" and ex["rol"]["page"] == 1
+    assert "C-1234-2025" in ex["rol"]["snippet"]
+    assert ex["rol"]["status"] == "proposed" and ex["rol"]["confirmed_by_id"] is None
+    assert ex["fecha_audiencia"]["value"] == "2025-05-20" and ex["fecha_audiencia"]["page"] == 2
+    assert ex["fecha_documento"]["value"] == "2025-03-12"
+    assert "Juzgado Civil" in ex["tribunal"]["value"]
+
+
+def test_docx_supported(lawyer):
+    r = upload(lawyer, make_docx("Santiago, 3 de abril de 2025\nRIT: O-55-2025"), "escrito.docx")
+    assert fields(lawyer, r.json()["id"])["rit"]["value"] == "O-55-2025"
+
+
+def test_duplicate_and_bad_files_rejected(lawyer):
+    pdf = make_pdf(RESOLUCION)
+    assert upload(lawyer, pdf).status_code == 201
+    dup = upload(lawyer, pdf)
+    assert dup.status_code == 409 and dup.json()["detail"]["error"] == "duplicate"
+    assert upload(lawyer, b"\x00\xff\xfe\x00binary").status_code == 415
+    assert upload(lawyer, b"PK\x03\x04not really a zip").status_code == 415
+    assert upload(lawyer, b"").status_code == 422
+
+
+def test_scanned_pdf_is_flagged_not_invented(lawyer):
+    pdf = pymupdf.open()
+    pdf.new_page()
+    r = upload(lawyer, pdf.tobytes())
+    doc = lawyer.get(f"/api/v1/documents/{r.json()['id']}").json()
+    assert doc["status"] == "needs_ocr" and doc["extractions"] == []
+
+
+def test_ambiguity_blocks_approval_until_resolved(lawyer):
+    case_id = new_case(lawyer)
+    doc_id = upload(lawyer, make_pdf(["ROL: C-1-2025\nROL: C-2-2025"])).json()["id"]
+    ex = lawyer.get(f"/api/v1/documents/{doc_id}").json()["extractions"]
+    assert {e["status"] for e in ex} == {"ambiguous"}
+    assert lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id}).status_code == 409
+    base = f"/api/v1/documents/{doc_id}/extractions"
+    lawyer.post(f"{base}/{ex[0]['id']}/confirm")
+    lawyer.post(f"{base}/{ex[1]['id']}/reject")
+    assert lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id}).status_code == 200
+
+
+def test_secretary_can_edit_but_not_confirm_or_approve(lawyer, secretary):
+    doc_id = upload(secretary, make_pdf(RESOLUCION)).json()["id"]
+    ex = fields(secretary, doc_id)["rol"]
+    base = f"/api/v1/documents/{doc_id}/extractions/{ex['id']}"
+    edited = secretary.patch(base, json={"value": "C-9999-2025"}).json()
+    assert edited["method"] == "manual" and edited["status"] == "proposed"
+    assert secretary.post(f"{base}/confirm").status_code == 403
+    assert secretary.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": 1}).status_code == 403
+
+
+def test_case_suggestion_from_identifiers(lawyer):
+    case_id = new_case(lawyer, rol="C-1234-2025")
+    doc_id = upload(lawyer, make_pdf(RESOLUCION)).json()["id"]
+    assert lawyer.get(f"/api/v1/documents/{doc_id}").json()["suggested_case_id"] == case_id
+
+
+def test_search_only_returns_approved_documents_and_respects_org(lawyer, monkeypatch):
+    monkeypatch.setattr(settings, "allow_org_signup", True)
+    case_id = new_case(lawyer)
+    doc_id = upload(lawyer, make_pdf(["El demandado debe pagar la indemnizacion por danos."])).json()["id"]
+    assert lawyer.get("/api/v1/search", params={"q": "indemnizacion"}).json() == []
+    lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
+    hits = lawyer.get("/api/v1/search", params={"q": "indemnizacion"}).json()
+    assert hits and hits[0]["document_id"] == doc_id and hits[0]["page"] == 1
+
+    other = TestClient(app)
+    bootstrap(other, org="Estudio B", email="b@b.cl")
+    login(other, "b@b.cl")
+    assert other.get("/api/v1/search", params={"q": "indemnizacion"}).json() == []
+    assert other.get(f"/api/v1/documents/{doc_id}").status_code == 404
+    assert other.get(f"/api/v1/documents/{doc_id}/file").status_code == 404
+
+
+def test_restricted_case_documents_hidden_from_secretary(lawyer, secretary):
+    case_id = new_case(lawyer, is_restricted=True)
+    doc_id = upload(lawyer, make_pdf(["texto cualquiera reservado"])).json()["id"]
+    lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
+    assert secretary.get(f"/api/v1/documents/{doc_id}").status_code == 404
+    assert secretary.get("/api/v1/search", params={"q": "reservado"}).json() == []
+
+
+def test_download_roundtrip_and_stored_encrypted(lawyer):
+    pdf = make_pdf(RESOLUCION)
+    doc_id = upload(lawyer, pdf).json()["id"]
+    assert lawyer.get(f"/api/v1/documents/{doc_id}/file").content == pdf
+    files = [p for p in pathlib.Path(settings.storage_dir).rglob("*") if p.is_file()]
+    assert files and all(not f.read_bytes().startswith(b"%PDF") for f in files)
