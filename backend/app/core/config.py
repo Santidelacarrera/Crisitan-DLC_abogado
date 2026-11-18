@@ -1,5 +1,7 @@
+from typing import Literal
+
 from cryptography.fernet import Fernet
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,9 +28,12 @@ class Settings(BaseSettings):
     notify_email: bool = False
     ocr_lang: str = "spa"
     llm_enabled: bool = False
+    llm_provider: Literal["anthropic", "openai_compatible"] = "anthropic"
+    llm_api_key: str | None = None
     anthropic_api_key: str | None = None
-    llm_model: str = "claude-sonnet-5-5"
-    llm_max_tool_rounds: int = 4
+    llm_base_url: str | None = None
+    llm_model: str | None = None
+    llm_max_tool_rounds: int = 6
     stuck_minutes: int = 5
     process_inline: bool = True
     clamav_host: str | None = None
@@ -59,6 +64,24 @@ class Settings(BaseSettings):
             if key.strip():
                 Fernet(key.strip().encode())
         return v
+
+    @model_validator(mode="after")
+    def llm_is_fully_configured(self) -> "Settings":
+        # Con el LLM activo, una configuracion incompleta debe fallar al arrancar, no en la primera pregunta.
+        if self.llm_enabled:
+            if not self.effective_llm_key:
+                raise ValueError("LLM_ENABLED requiere LLM_API_KEY")
+            if self.llm_provider == "openai_compatible" and not (self.llm_base_url and self.llm_model):
+                raise ValueError("El proveedor openai_compatible requiere LLM_BASE_URL y LLM_MODEL")
+        return self
+
+    @property
+    def effective_llm_key(self) -> str | None:
+        return self.llm_api_key or self.anthropic_api_key
+
+    @property
+    def effective_llm_model(self) -> str | None:
+        return self.llm_model or ("claude-sonnet-5-5" if self.llm_provider == "anthropic" else None)
 
     @property
     def previous_file_keys(self) -> list[str]:

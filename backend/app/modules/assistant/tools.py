@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -75,7 +76,21 @@ def _pending_tasks(db: Session, user: User, _: NoArgs) -> dict:
 
 def _search(db: Session, user: User, a: SearchArgs) -> dict:
     hits = documents_api.search_documents(q=a.query, limit=5, user=user, db=db)
-    return {"hits": hits, "sources": [{"type": "document", "id": h["document_id"], "page": h["page"]} for h in hits]}
+    broadened = False
+    if not hits:
+        words = [w for w in re.findall(r"\w+", a.query) if len(w) >= 4]
+        if len(words) > 1:
+            # Sin coincidencia exacta de todas las palabras, se acepta cualquiera de ellas, ordenado por relevancia.
+            hits = documents_api.search_documents(q=" or ".join(words), limit=5, user=user, db=db)
+            broadened = bool(hits)
+    result = {"hits": hits, "sources": [{"type": "document", "id": h["document_id"], "page": h["page"]} for h in hits]}
+    if broadened:
+        result["note"] = "Coincidencias parciales: ningun documento contiene todas las palabras; contienen alguna de ellas."
+    if not hits:
+        # Un resultado vacio con instrucciones hace que el modelo reformule en lugar de rendirse a la primera.
+        result["hint"] = ("Sin resultados. La busqueda es literal y exige todas las palabras: reintenta con 1 o 2 palabras "
+                          "clave, sinonimos o terminos relacionados (ej. 'arriendo' en vez de 'arrendatario').")
+    return result
 
 
 def _chronology(db: Session, user: User, a: CaseArgs) -> dict:
@@ -100,7 +115,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("count_cases", "Cuenta expedientes visibles por materia o estado", "cases:read", CountCasesArgs, _count_cases),
     Tool("list_events", "Eventos confirmados en un rango de fechas", "cases:read", EventsArgs, _list_events),
     Tool("pending_tasks", "Tareas pendientes", "cases:read", NoArgs, _pending_tasks),
-    Tool("search_documents", "Busqueda textual en documentos aprobados", "cases:read", SearchArgs, _search),
+    Tool("search_documents", "Busqueda textual en documentos aprobados. Compara palabras (no entiende sinonimos ni parafrasis) y exige que aparezcan todas: usa 1 a 3 palabras clave sustantivas, y si no hay resultados reintenta con otras palabras, sinonimos o terminos mas generales antes de concluir que no hay evidencia", "cases:read", SearchArgs, _search),
     Tool("case_chronology", "Cronologia de un expediente con su origen", "cases:read", CaseArgs, _chronology),
 ]}
 

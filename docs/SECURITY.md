@@ -33,6 +33,8 @@ Riesgos aceptados y documentados:
 
 ## Modo LLM (opcional)
 
+Proveedores: `anthropic` y `openai_compatible` (probado con Groq). La clave va solo en `backend/.env` o en el gestor de secretos; las pruebas normales la vacian a proposito para no heredarla ni mostrarla en errores, y las pruebas reales (`LLM_LIVE_TEST=1`) leen el `.env` directamente y usan solo datos ficticios. Una clave compartida en una conversacion o chat debe considerarse expuesta: revocarla y crear otra al terminar las pruebas.
+
 Con `LLM_ENABLED=true` las consultas del usuario y los resultados de las herramientas (datos de expedientes, fragmentos de documentos) se envian al proveedor del modelo. Eso es un tratamiento de datos por un tercero que el estudio debe evaluar (secreto profesional, Ley 19.628 y 21.719, contrato con el proveedor) antes de activarlo. Las herramientas del modelo son solo de lectura, usan los permisos del usuario que pregunta y no incluyen credenciales. El contenido de documentos se trata como datos, no como instrucciones, pero la inyeccion de instrucciones en texto de documentos es un riesgo conocido que no esta eliminado.
 
 ## Row Level Security (implementado, migracion 0008)

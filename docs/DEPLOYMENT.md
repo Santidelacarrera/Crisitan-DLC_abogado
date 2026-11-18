@@ -75,9 +75,12 @@ Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una
 | `TRUSTED_PROXY_HOPS` | Tras proxy | Numero de proxies de confianza delante de la API (0). |
 | `METRICS_TOKEN` | No | Habilita `/api/metrics` (Prometheus) con `Authorization: Bearer <token>`; sin el responde 404. |
 | `LLM_ENABLED` | No | Activa el asistente con modelo de lenguaje. Lee la seccion de SECURITY.md antes. |
-| `ANTHROPIC_API_KEY` | Con LLM | Clave del proveedor; guardarla como secreto. |
-| `LLM_MODEL` | No | Modelo a usar. |
-| `LLM_MAX_TOOL_ROUNDS` | No | Maximo de rondas de herramientas por pregunta (4). |
+| `LLM_PROVIDER` | No | `anthropic` (por defecto) u `openai_compatible` (Groq, OpenAI u otra API con formato chat/completions). |
+| `LLM_API_KEY` | Con LLM | Clave del proveedor; guardarla como secreto. |
+| `ANTHROPIC_API_KEY` | No | Alias de `LLM_API_KEY` para el proveedor `anthropic`. |
+| `LLM_BASE_URL` | Con `openai_compatible` | URL base, por ejemplo `https://api.groq.com/openai/v1`. |
+| `LLM_MODEL` | Con `openai_compatible` | Modelo; debe soportar llamadas a herramientas (probado: `openai/gpt-oss-120b` en Groq). Para `anthropic` el valor por defecto es `claude-sonnet-5-5`. |
+| `LLM_MAX_TOOL_ROUNDS` | No | Maximo de rondas de herramientas por pregunta (6). |
 
 ## Operacion
 

@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.modules.assistant import planner
-from app.modules.assistant.llm import AnthropicClient, LlmError, chat_with_tools, get_llm
+from app.modules.assistant.llm import LlmClient, LlmError, chat_with_tools, get_llm
 from app.modules.assistant.tools import ToolDenied, available_tools, run_tool
 from app.modules.audit import service as audit
 from app.modules.identity.deps import require
@@ -33,8 +33,9 @@ def _answer(tool: str, result: dict) -> str:
         hits = result["hits"]
         if not hits:
             return "No encontre evidencia en los documentos aprobados a los que tienes acceso."
-        return "Coincidencias en documentos aprobados:\n" + "\n".join(
-            f"- Documento {h['document_id']}, pagina {h['page']}: {h['snippet']}" for h in hits)
+        header = ("Coincidencias parciales (ningun documento contiene todas las palabras):\n" if result.get("note")
+                  else "Coincidencias en documentos aprobados:\n")
+        return header + "\n".join(f"- Documento {h['document_id']}, pagina {h['page']}: {h['snippet']}" for h in hits)
     if tool == "case_chronology":
         if not result["items"]:
             return f"El expediente {result['case']['name']} no tiene actuaciones registradas."
@@ -51,7 +52,7 @@ def tools(user: User = Depends(require("cases:read"))):
 @router.post("/chat")
 def chat(
     body: ChatIn, user: User = Depends(require("cases:read")), db: Session = Depends(get_db),
-    llm: AnthropicClient | None = Depends(get_llm),
+    llm: LlmClient | None = Depends(get_llm),
 ):
     notice = None
     if llm is not None:

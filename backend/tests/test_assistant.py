@@ -176,3 +176,29 @@ def test_llm_is_disabled_by_default(lawyer):
 
     assert get_llm() is None
     assert ask(lawyer, "muestrame las tareas pendientes")["mode"] == "rules"
+
+
+def test_search_broadens_to_any_word_only_when_exact_match_finds_nothing(lawyer):
+    case_id = new_case(lawyer)
+    doc_id = upload(lawyer, make_pdf(["Se ordena restituir el inmueble arrendado y pagar las rentas adeudadas."])).json()["id"]
+    lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
+
+    exact = ask(lawyer, "busca inmueble rentas")
+    assert exact["answer"].startswith("Coincidencias en documentos aprobados")
+
+    partial = ask(lawyer, "busca inmueble criptomonedas")
+    assert partial["answer"].startswith("Coincidencias parciales") and partial["sources"][0]["id"] == doc_id
+
+    none = ask(lawyer, "busca criptomonedas blockchain")
+    assert "No encontre evidencia" in none["answer"] and none["sources"] == []
+
+
+def test_broadened_search_still_respects_permissions(lawyer):
+    case_id = new_case(lawyer, is_restricted=True)
+    doc_id = upload(lawyer, make_pdf(["Acuerdo reservado sobre la transaccion confidencial."])).json()["id"]
+    lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
+    lawyer.post("/api/v1/users", json={
+        "email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
+    sec = TestClient(app)
+    login(sec, "s@a.cl")
+    assert "No encontre evidencia" in ask(sec, "busca transaccion criptomonedas")["answer"]

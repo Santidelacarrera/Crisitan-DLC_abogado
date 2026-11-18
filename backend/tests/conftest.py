@@ -14,6 +14,12 @@ os.environ.setdefault("SECRET_KEY", "test-secret-key-with-at-least-32-bytes!!")
 os.environ["COOKIE_SECURE"] = "false"
 os.environ.setdefault("FILE_KEY", "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=")
 os.environ["STORAGE_DIR"] = "storage_test"
+# Las pruebas nunca deben heredar secretos ni proveedores del backend/.env del desarrollador (clave real del LLM, SMTP).
+for name in ("LLM_API_KEY", "ANTHROPIC_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "SMTP_HOST", "SMTP_PASSWORD",
+             "CLAMAV_HOST", "REDIS_URL", "METRICS_TOKEN", "FILE_KEY_PREVIOUS"):
+    os.environ[name] = ""
+os.environ["LLM_PROVIDER"] = "anthropic"
+os.environ["LLM_ENABLED"] = "false"
 
 import pytest
 from alembic import command
