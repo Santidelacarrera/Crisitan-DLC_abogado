@@ -37,4 +37,4 @@ Backend FastAPI + Pydantic, API REST versionada (`/api/v1`). PostgreSQL + pgvect
 11. No afirmar una funcionalidad como terminada si solo existe la UI.
 
 ## Fase actual
-Backend fases 1-6 implementado, fase 7 iniciada (ver ROADMAP.md para el estado real). Frontend no iniciado. Proxima prioridad: frontend, OCR, LLM, worker, MFA/RLS.
+Backend fases 1-6 implementado, fase 7 iniciada (ver ROADMAP.md para el estado real). Frontend base hecho (login, panel, expedientes, clientes, documentos, calendario, asistente). Proxima prioridad: OCR, LLM, worker, MFA/RLS, pantallas faltantes.

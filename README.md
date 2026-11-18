@@ -20,6 +20,14 @@ docker compose exec db psql -U orbit -c "CREATE DATABASE orbit_test"
 cd backend; .\.venv\Scripts\pytest -q
 ```
 
+Frontend (otra terminal):
+
+```powershell
+cd frontend; npm install; npm run dev
+```
+
+Abrir http://localhost:3000; las llamadas a `/api` se redirigen al backend en el puerto 8000.
+
 Documentacion de la API: `/api/docs`. Primer usuario: `POST /api/v1/auth/bootstrap` (solo mientras no exista ninguna organizacion).
 
 ## Documentos

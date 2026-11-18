@@ -1,6 +1,6 @@
 # Roadmap y estado real (2026-11-18)
 
-Backend: 49 tests automatizados pasan. No hay frontend. Nada ha sido probado con documentos reales ni con un LLM.
+Backend: 49 tests automatizados pasan. Frontend Next.js: compila (`tsc` y `next build`) y se verifico manualmente el flujo login, panel, carga de PDF, revision de extracciones y asistente en el navegador; **no tiene tests automatizados**. Nada ha sido probado con documentos reales ni con un LLM.
 
 | Fase | Estado | Detalle |
 |---|---|---|
@@ -14,7 +14,7 @@ Backend: 49 tests automatizados pasan. No hay frontend. Nada ha sido probado con
 | 7 Hardening | Inicio | Cabeceras, Dockerfile, CI. Faltan: auditoria de seguridad externa, backups, observabilidad, rate limiting global, despliegue, MFA, RLS. |
 
 ## Siguiente trabajo, por prioridad
-1. Frontend Next.js (login, expedientes, documentos con revision, calendario, asistente).
+1. Frontend pendiente: usuarios y permisos, auditoria, Judicial Intelligence (importacion manual), vista de calendario mensual/semanal, tests E2E, notificaciones en la interfaz.
 2. OCR (Tesseract u otro) y proveedor LLM tras interfaces existentes.
 3. Worker Celery: procesamiento de documentos y recordatorios.
 4. MFA TOTP, RLS, recuperacion de contrasena.

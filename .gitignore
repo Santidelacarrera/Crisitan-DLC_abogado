@@ -9,3 +9,5 @@ storage/
 storage_test/
 *.egg-info/
 .pytest_cache/
+next-env.d.ts
+*.tsbuildinfo
