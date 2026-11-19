@@ -44,24 +44,24 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <MeContext.Provider value={me}>
-      <div className="flex min-h-screen">
-        <aside className="w-44 shrink-0 bg-brand p-3 text-white lg:w-56 lg:p-4">
-          <div className="mb-6 text-lg font-semibold tracking-wide">ORBIT LEGAL</div>
-          <nav className="space-y-1">
+      <div className="flex min-h-screen flex-col md:flex-row">
+        <aside className="w-full shrink-0 bg-brand p-3 text-white md:w-44 lg:w-56 lg:p-4">
+          <div className="mb-3 text-lg md:mb-6 font-semibold tracking-wide">ORBIT LEGAL</div>
+          <nav className="flex gap-1 overflow-x-auto md:block md:space-y-1">
             {NAV.filter((n) => !n.permission || can(me, n.permission)).map((n) => {
               const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
               return (
                 <Link
                   key={n.href}
                   href={n.href}
-                  className={`block rounded px-3 py-2 text-sm ${active ? "bg-white/20" : "hover:bg-white/10"}`}
+                  className={`block shrink-0 whitespace-nowrap rounded px-3 py-2 text-sm ${active ? "bg-white/20" : "hover:bg-white/10"}`}
                 >
                   {n.label}
                 </Link>
               );
             })}
           </nav>
-          <div className="mt-8 border-t border-white/20 pt-4 text-xs">
+          <div className="mt-3 border-t border-white/20 pt-3 text-xs md:mt-8 md:pt-4">
             <div className="font-medium">{me.full_name}</div>
             <div className="opacity-70">{me.roles.join(", ")}</div>
             <Link href="/notifications" className="mt-2 block underline opacity-80 hover:opacity-100">

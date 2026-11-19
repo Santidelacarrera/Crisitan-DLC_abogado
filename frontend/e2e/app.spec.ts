@@ -168,3 +168,21 @@ test("tablet: los controles de revision quedan dentro de la pantalla", async ({ 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);
 });
+
+test("movil: ninguna pantalla se desborda horizontalmente a 375 px", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const page = await context.newPage();
+  await login(page, LAWYER);
+  const rutas = ["/", "/cases", "/clients", "/documents", "/calendar", "/judicial", "/assistant", "/users", "/audit", "/notifications", "/profile"];
+  const desbordadas: string[] = [];
+  for (const ruta of rutas) {
+    await page.goto(ruta);
+    await page.waitForLoadState("networkidle");
+    if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) desbordadas.push(ruta);
+  }
+  await page.goto("/cases");
+  await page.getByRole("link", { name: "Perez con Gonzalez E2E" }).click();
+  await page.waitForLoadState("networkidle");
+  if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) desbordadas.push("/cases/[id]");
+  expect(desbordadas).toEqual([]);
+});

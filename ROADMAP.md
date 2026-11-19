@@ -6,7 +6,7 @@
 |---|---|---|
 | Backend (pytest) | 199 pasan, 16 omitidas en el equipo local | Las omitidas necesitan algo externo: Tesseract (OCR, corre en el contenedor), ClamAV real, la clave del LLM (`LLM_LIVE_TEST=1`), el modelo de embeddings (`EMBEDDINGS_TESTS=1`). Cada una se ejecuto al menos una vez con su servicio real. |
 | Frontend unitarias (Vitest) | 17 pasan | API, ingreso con MFA, rangos del calendario, formulario de expediente. |
-| Frontend E2E (Playwright + Chrome) | 6 de 6, en dos corridas seguidas | Ingreso, flujo completo del abogado, calendario, MFA con codigos de respaldo, restricciones de la secretaria, diseno en tablet. Base y puertos aislados; corre contra el build de produccion (`next build` + `next start`), porque `next dev` compilaba cada pagina al vuelo y hacia fallar por tiempo. Un job de CI esta definido **pero no se ejecuto en CI**. |
+| Frontend E2E (Playwright + Chrome) | 7 de 7 | Ingreso, flujo completo del abogado, calendario, MFA con codigos de respaldo, restricciones de la secretaria, diseno en tablet y sin desborde horizontal a 375 px en todas las pantallas. Base y puertos aislados; corre contra el build de produccion (`next build` + `next start`), porque `next dev` compilaba cada pagina al vuelo y hacia fallar por tiempo. Un job de CI esta definido **pero no se ejecuto en CI**. |
 | Contenedor (OCR, documentos, cola) | 26 pasan | Con Tesseract 5.5 en espanol. |
 
 **Nada se probo con documentos reales de clientes ni con escaneos reales:** el OCR, las extracciones y los embeddings se midieron con documentos ficticios o generados.
@@ -49,4 +49,4 @@
 7. Repetir la prueba de carga en un servidor real (la medida actual es de un portatil con el generador en la misma maquina).
 8. Modelos de embeddings mayores (mpnet 1 GB, e5-large 2,2 GB) para mejorar las parafrasis; no se probaron.
 9. Gestor de secretos / KMS; archivado o particionado de `audit_logs` (la prueba con 500.000 filas y 20.000 expedientes ya se hizo: ver `docs/PERFORMANCE.md`); cifrado del texto extraido en la base (hoy en claro para poder buscarlo).
-10. Probar el proveedor Anthropic real (solo se probo con transporte simulado); revision en movil; ejecutar el job E2E en CI.
+10. Probar el proveedor Anthropic real (solo se probo con transporte simulado); revision visual en un telefono real (solo se verifica que no haya desborde, no la ergonomia); ejecutar el job E2E en CI.
