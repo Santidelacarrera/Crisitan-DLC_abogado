@@ -54,3 +54,7 @@ El modelo corre localmente y ningun texto sale del servidor. Los vectores se gua
 - Los intentos de login fallidos se guardan sin organizacion y ningun tenant los ve.
 - Limite: RLS protege contra consultas que olviden su filtro; no sustituye los permisos por rol ni por expediente, que siguen en la aplicacion. Un administrador de la base de datos (o el propietario del esquema) sigue viendo todo.
 - Verificado con pruebas contra PostgreSQL real, con el esquema creado por las migraciones y la aplicacion conectada como `orbit_app`.
+
+## Dependencias
+
+El CI corre `pip-audit` (backend) y `npm audit --omit=dev` con corte en severidad critica (frontend). Estado al 2026-11-18: sin criticas. Queda un `postcss` anidado dentro de Next 15 (aviso alto: salida de CSS y mapas de origen) que solo se corrige con Next 16, un cambio mayor aun no evaluado; Next lo usa para compilar el CSS propio del proyecto en la construccion, no procesa entradas de usuarios. Las alertas de vitest/vite/esbuild afectan solo al entorno de desarrollo.
