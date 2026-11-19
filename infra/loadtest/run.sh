@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prueba de carga con servidor y generador dentro de contenedores Linux (evita el retardo de ACK de TCP en Windows).
 # Uso: infra/loadtest/run.sh [workers] [concurrencia] [segundos]
+# SCALE=1 siembra ademas un volumen grande (infra/loadtest/scale.sql).
 # Requiere docker compose con el servicio db levantado e imagen orbit-test (docker build --build-arg INSTALL_EXTRAS="[dev]" -t orbit-test backend).
 set -euo pipefail
 
@@ -25,6 +26,11 @@ for _ in $(seq 1 30); do
   docker run --rm --network "$network" orbit-test python -c "import httpx;httpx.get('http://orbit-api-load:8200/api/health').raise_for_status()" >/dev/null 2>&1 && break
   sleep 1
 done
+
+if [ -n "${SCALE:-}" ]; then
+  docker run --rm --network "$network" orbit-test python scripts/loadtest.py --base-url http://orbit-api-load:8200     --email abogado@carga.cl --password 'Carga-Prueba-Local-2026' --bootstrap --seed 1 --concurrency 1 --duration 1 >/dev/null
+  docker compose exec -T db psql -U orbit -d orbit_load -q -f - < infra/loadtest/scale.sql
+fi
 
 echo "workers=$workers"
 docker run --rm --network "$network" orbit-test python scripts/loadtest.py --base-url http://orbit-api-load:8200 \

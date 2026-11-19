@@ -35,7 +35,19 @@ sirven para comparar antes y despues y para ver el orden de magnitud, no como ga
 
 - **Escrituras:** una primera corrida dio p95 de 1,1-1,5 s y la documente como problema. Investigado despues: el disco no es el cuello (`pgbench`: commits de 1,5 ms con un cliente y 4,7 ms con 20 en paralelo), con solo escrituras el p95 es de 300 ms con 20 usuarios y 65 ms con 4, y al repetir la mezcla completa las escrituras quedaron en 360-400 ms, como las lecturas. El tail de 1 s no se reprodujo y se atribuye a ruido de la primera corrida (maquina compartida con el generador de carga). **Entre corridas hay una variacion de hasta 2x**: tomar las cifras como orden de magnitud.
 - **Saturacion:** con mas usuarios concurrentes que procesos las peticiones hacen cola y la latencia sube de forma pareja en lecturas y escrituras (60 usuarios sobre 4 procesos: 117 peticiones/s): conviene mas procesos o cachear el panel antes de crecer.
-- No se midio con miles de expedientes ni con millones de filas de auditoria; no hay particionado ni archivado de `audit_logs`.
+- Sin particionado ni archivado de `audit_logs`; con millones de filas habria que archivar. La busqueda de expedientes por texto (`ILIKE '%...%'`) recorre la tabla: 11 ms con 20.000 expedientes, y un indice trigram solo se justificaria con muchos mas.
+
+## Volumen alto (`SCALE=1 bash infra/loadtest/run.sh 4 20 20`)
+
+Siembra por SQL (`infra/loadtest/scale.sql`, datos ficticios) 20.000 expedientes, 3.000 clientes y 500.000 filas de auditoria.
+
+| Version | Peticiones/s | Panel p50 / p95 |
+|---|---|---|
+| Sin volumen (referencia, misma sesion) | 166 | 150 / 240 ms |
+| Con volumen, sin indices nuevos | 80 | 261 / 398 ms |
+| Con volumen, migracion 0014 | 151 | 191 / 278 ms |
+
+La migracion 0014 agrega `(organization_id, entity, id DESC)` en `audit_logs` (la actividad reciente del panel pasa de 49 a 0,4 ms cuando la entidad es poco frecuente) y reemplaza el indice de estado de expedientes por uno que incluye la materia, de modo que el conteo del panel se resuelve solo con el indice (11 a 3 ms). Misma variacion entre corridas que arriba: orden de magnitud.
 
 ## Orden de magnitud para dimensionar
 

@@ -20,7 +20,7 @@ class Court(Timestamps, Base):
 class LegalCase(Timestamps, Base):
     __tablename__ = "legal_cases"
     __table_args__ = (
-        Index("ix_cases_org_state", "organization_id", "admin_state"),
+        Index("ix_cases_org_state_materia", "organization_id", "admin_state", "materia"),
         Index("ix_cases_org_rol", "organization_id", "court_id", "rol"),
     )
 
