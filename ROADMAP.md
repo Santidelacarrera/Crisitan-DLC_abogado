@@ -6,7 +6,7 @@
 |---|---|---|
 | Backend (pytest) | 198 pasan, 16 omitidas en el equipo local | Las omitidas necesitan algo externo: Tesseract (OCR, corre en el contenedor), ClamAV real, la clave del LLM (`LLM_LIVE_TEST=1`), el modelo de embeddings (`EMBEDDINGS_TESTS=1`). Cada una se ejecuto al menos una vez con su servicio real. |
 | Frontend unitarias (Vitest) | 17 pasan | API, ingreso con MFA, rangos del calendario, formulario de expediente. |
-| Frontend E2E (Playwright + Chrome) | 6 de 6, en dos corridas seguidas | Ingreso, flujo completo del abogado, calendario, MFA con codigos de respaldo, restricciones de la secretaria, diseno en tablet. Base y puertos aislados. Un job de CI esta definido **pero no se ejecuto en CI**. |
+| Frontend E2E (Playwright + Chrome) | 6 de 6, en dos corridas seguidas | Ingreso, flujo completo del abogado, calendario, MFA con codigos de respaldo, restricciones de la secretaria, diseno en tablet. Base y puertos aislados; corre contra el build de produccion (`next build` + `next start`), porque `next dev` compilaba cada pagina al vuelo y hacia fallar por tiempo. Un job de CI esta definido **pero no se ejecuto en CI**. |
 | Contenedor (OCR, documentos, cola) | 26 pasan | Con Tesseract 5.5 en espanol. |
 
 **Nada se probo con documentos reales de clientes ni con escaneos reales:** el OCR, las extracciones y los embeddings se midieron con documentos ficticios o generados.
@@ -45,6 +45,7 @@
 6. Desplegar con `infra/prod/`, correr `python -m app.preflight`, programar el respaldo (`infra/backup/`), copiarlo fuera del servidor y conectar un Alertmanager.
 
 **Tecnico, sin bloqueo externo**
+   Dependencias (2026-11-18): Next 15.5.29 y React 19.2.9 corrigen las vulnerabilidades criticas; `npm audit --omit=dev` deja 2 (postcss anidado en Next, requiere Next 16) y las de vitest/vite son solo de desarrollo.
 7. Repetir la prueba de carga en un servidor real (la medida actual es de un portatil con el generador en la misma maquina).
 8. Modelos de embeddings mayores (mpnet 1 GB, e5-large 2,2 GB) para mejorar las parafrasis; no se probaron.
 9. Gestor de secretos / KMS; archivado o particionado de `audit_logs`; cifrado del texto extraido en la base (hoy en claro para poder buscarlo).

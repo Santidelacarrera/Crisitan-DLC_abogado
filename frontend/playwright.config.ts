@@ -35,7 +35,8 @@ export default defineConfig({
       },
     },
     {
-      command: `npx next dev -p ${WEB_PORT}`,
+      command: `npx next build && npx next start -p ${WEB_PORT}`,
+      timeout: 300_000,
       url: `http://127.0.0.1:${WEB_PORT}/login`,
       reuseExistingServer: false,
       stdout: "ignore",
