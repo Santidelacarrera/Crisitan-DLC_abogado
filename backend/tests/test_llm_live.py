@@ -76,9 +76,10 @@ def ask_live(user_id: int, message: str, client: OpenAICompatibleClient) -> dict
                 bind_org(db, 1)
                 user = db.get(User, user_id)
                 return chat_with_tools(db, user, message, client)
-        except LlmError:
+        except LlmError as exc:
+            last = str(exc)
             time.sleep(8 * (attempt + 1))  # cuota por minuto del proveedor
-    raise AssertionError("el proveedor no respondio tras varios intentos")
+    raise AssertionError(f"el proveedor no respondio tras varios intentos: {last}")
 
 
 def tools_and_docs(result: dict) -> tuple[set[str], set[int]]:
@@ -211,3 +212,27 @@ def test_real_model_extraction_is_verified_and_we_measure_it(live, monkeypatch, 
         print("\n".join(lines))
         print(f"  total: {found_total}/{expected_total} esperados encontrados; {wrong_total} propuestas sobrantes o incorrectas")
     assert found_total / expected_total >= 0.7
+
+
+def test_real_model_keeps_to_the_requested_case_reads_pending_documents_and_computes(client, live, capsys):
+    """El caso reportado: un documento recien subido (sin aprobar) de un expediente, y otro expediente con cifras parecidas."""
+    bootstrap(client)
+    login(client)
+    sensors_client = client.post("/api/v1/clients", json={"name": "Redes y Sensores SpA"}).json()["id"]
+    other_client = client.post("/api/v1/clients", json={"name": "Inmobiliaria Otra Ltda"}).json()["id"]
+    sensors = client.post("/api/v1/cases", json={"name": "Red de sensores", "client_id": sensors_client, "materia": "civil"}).json()["id"]
+    other = client.post("/api/v1/cases", json={"name": "Arriendo oficinas", "client_id": other_client, "materia": "civil"}).json()["id"]
+    pending = upload(client, make_pdf([
+        "Contrato de suministro e instalacion de red de sensores.",
+        "Valor total del contrato: $ 12.500.000. Cantidad de sensores: 48. Garantia: 24 meses."]), "contrato_sensores.pdf").json()["id"]
+    approved = upload(client, make_pdf(["Contrato de arriendo de oficinas. Valor total del contrato: $ 3.200.000. Cantidad: 2 oficinas."]),
+                      "arriendo.pdf").json()["id"]
+    client.post(f"/api/v1/documents/{approved}/approve", json={"case_id": other})
+
+    result = ask_live(lawyer_id(), "En el expediente de la red de sensores, cual es el valor total del contrato y cuanto sale cada sensor?", live)
+    answer = result["answer"]
+    with capsys.disabled():
+        print("\nRespuesta:", answer.encode("ascii", "replace").decode(), "\nTraza:", result["trace"])
+    assert "12.500.000" in answer and "3.200.000" not in answer
+    assert "260.416" in answer.replace(",", ".") or "260416" in answer.replace(".", "").replace(",", "")
+    assert "calculate" in result["tools_used"]

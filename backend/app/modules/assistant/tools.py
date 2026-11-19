@@ -4,14 +4,19 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, or_, select, text
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
+from app.modules.assistant import analysis
 from app.modules.calendar import router as calendar_api
+from app.modules.calendar.models import CalendarEvent, Task
 from app.modules.cases import router as cases_api
-from app.modules.cases.models import CaseMovement, LegalCase
+from app.modules.cases.models import CaseMovement, CaseParty, LegalCase
+from app.modules.clients.models import Client, Counterparty
+from app.modules.documents import embeddings
 from app.modules.documents import router as documents_api
-from app.modules.documents.models import Document
+from app.modules.documents.models import Document, DocumentChunk, DocumentExtraction
 from app.modules.identity.models import User
 from app.modules.judicial.models import JudicialMovement
 
@@ -37,10 +42,36 @@ class EventsArgs(BaseModel):
 
 class SearchArgs(BaseModel):
     query: str = Field(min_length=2, max_length=200)
+    case_id: int | None = Field(default=None, description="Limita la busqueda a este expediente")
+    document_id: int | None = Field(default=None, description="Limita la busqueda a este documento")
 
 
 class CaseArgs(BaseModel):
     case_id: int
+
+
+class FindCasesArgs(BaseModel):
+    query: str = Field(min_length=2, max_length=200, description="Nombre, caratula, rol/rit/ruc, cliente o contraparte")
+
+
+class ListDocumentsArgs(BaseModel):
+    case_id: int | None = None
+    query: str | None = Field(default=None, max_length=120, description="Parte del nombre del archivo")
+
+
+class ReadDocumentArgs(BaseModel):
+    document_id: int
+    page_from: int = Field(default=1, ge=1)
+    page_to: int | None = Field(default=None, ge=1)
+
+
+class NumbersArgs(BaseModel):
+    document_id: int
+    contains: str | None = Field(default=None, max_length=60, description="Solo cifras cuyo contexto contenga esta palabra")
+
+
+class CalcArgs(BaseModel):
+    expression: str = Field(min_length=1, max_length=200, description="Ej: (1250000 + 340000) * 0.19")
 
 
 @dataclass(frozen=True)
@@ -74,26 +105,235 @@ def _pending_tasks(db: Session, user: User, _: NoArgs) -> dict:
     return {"tasks": tasks, "sources": [{"type": "task", "id": t["id"]} for t in tasks]}
 
 
-def _search(db: Session, user: User, a: SearchArgs) -> dict:
-    hits = documents_api.search_documents(q=a.query, limit=5, user=user, db=db)
-    broadened = False
-    if not hits:
-        words = [w for w in re.findall(r"\w+", a.query) if len(w) >= 4]
-        if len(words) > 1:
-            # Sin coincidencia exacta de todas las palabras, se acepta cualquiera de ellas, ordenado por relevancia.
-            hits = documents_api.search_documents(q=" or ".join(words), limit=5, user=user, db=db)
-            broadened = bool(hits)
-    result = {"hits": hits, "sources": [{"type": "document", "id": h["document_id"], "page": h["page"]} for h in hits]}
-    if any(h.get("match") == "semantica" for h in hits):
-        result["note"] = ("Las coincidencias marcadas como semantica son aproximadas por significado y pueden no responder la pregunta: "
-                          "comprueba que el fragmento realmente lo respalde antes de usarlas.")
-    if broadened:
-        result["note"] = "Coincidencias parciales: ningun documento contiene todas las palabras; contienen alguna de ellas."
-    if not hits:
-        # Un resultado vacio con instrucciones hace que el modelo reformule en lugar de rendirse a la primera.
-        result["hint"] = ("Sin resultados. La busqueda es literal y exige todas las palabras: reintenta con 1 o 2 palabras "
-                          "clave, sinonimos o terminos relacionados (ej. 'arriendo' en vez de 'arrendatario').")
+READ_CHARS = 6000
+STOPWORDS = {"el", "la", "los", "las", "de", "del", "y", "e", "en", "un", "una", "con", "por", "para", "al", "que", "caso", "causa",
+             "expediente", "documento", "sobre", "the"}
+VALIDATION = {"approved": "validado (aprobado por el abogado)"}
+
+
+def _validation(doc: Document) -> str:
+    return VALIDATION.get(doc.status, f"PENDIENTE DE VALIDACION (estado: {doc.status}); el contenido no esta confirmado por el abogado")
+
+
+def _case_names(db: Session, ids: set[int | None]) -> dict[int, str]:
+    wanted = {i for i in ids if i is not None}
+    if not wanted:
+        return {}
+    return {i: n for i, n in db.execute(select(LegalCase.id, LegalCase.name).where(LegalCase.id.in_(wanted)))}
+
+
+def _label(doc: Document, case_names: dict[int, str]) -> dict:
+    label = {"document_id": doc.id, "filename": doc.filename, "case_id": doc.case_id,
+             "case_name": case_names.get(doc.case_id) if doc.case_id else "sin expediente asignado",
+             "status": doc.status, "validation": _validation(doc), "pages": doc.page_count}
+    if not doc.case_id and doc.suggested_case_id:
+        label["suggested_case_id"] = doc.suggested_case_id
+    return label
+
+
+def _in_case(case_id: int):
+    # Un documento recien subido aun no tiene expediente: cuenta como del expediente si se le sugirio ese.
+    return (Document.case_id == case_id) | (Document.case_id.is_(None) & (Document.suggested_case_id == case_id))
+
+
+def _words(query: str) -> list[str]:
+    return [w for w in re.findall(r"\w+", query.lower()) if w not in STOPWORDS and len(w) >= 2]
+
+
+def _find_cases(db: Session, user: User, a: FindCasesArgs) -> dict:
+    words = _words(a.query)
+    if not words:
+        return {"cases": [], "sources": [], "hint": "Indica un nombre, rol o cliente."}
+    parties = select(CaseParty.case_id).join(Counterparty, Counterparty.id == CaseParty.counterparty_id)
+
+    def field_match(word: str):
+        like = f"%{word}%"
+        return or_(LegalCase.name.ilike(like), LegalCase.caratula.ilike(like), LegalCase.description.ilike(like),
+                   LegalCase.rol == word.upper(), LegalCase.rit == word.upper(), LegalCase.ruc == word.upper(),
+                   LegalCase.client_id.in_(select(Client.id).where(Client.name.ilike(like))),
+                   LegalCase.id.in_(parties.where(Counterparty.name.ilike(like))))
+
+    base = select(LegalCase).where(cases_api.visible_cases(user))
+    rows = db.scalars(base.where(and_(*[field_match(w) for w in words])).order_by(LegalCase.id.desc()).limit(8)).all()
+    partial = False
+    if not rows and len(words) > 1:
+        # Ninguna causa cumple todas las palabras: se ordenan por cuantas cumplen, y se avisa.
+        score = sum(case((field_match(w), 1), else_=0) for w in words)
+        rows = db.scalars(base.where(or_(*[field_match(w) for w in words])).order_by(score.desc(), LegalCase.id.desc()).limit(8)).all()
+        partial = bool(rows)
+    clients = {c.id: c.name for c in db.scalars(select(Client).where(Client.id.in_({r.client_id for r in rows})))}
+    doc_counts = dict(db.execute(select(Document.case_id, func.count()).where(Document.case_id.in_([r.id for r in rows]))
+                                 .group_by(Document.case_id)).all()) if rows else {}
+    result = {"cases": [{"case_id": r.id, "name": r.name, "caratula": r.caratula, "client": clients.get(r.client_id),
+                         "materia": r.materia, "rol": r.rol, "rit": r.rit, "ruc": r.ruc, "admin_state": r.admin_state,
+                         "documents": doc_counts.get(r.id, 0)} for r in rows],
+              "sources": [{"type": "case", "id": r.id} for r in rows]}
+    unassigned = _unassigned_matches(db, user, words)
+    if unassigned:
+        result["unassigned_documents"] = unassigned
+        result["sources"] += [{"type": "document", "id": d["document_id"]} for d in unassigned]
+        result["unassigned_note"] = ("Documentos recien subidos SIN expediente asignado que mencionan esas palabras: pueden ser los que "
+                                     "busca el usuario. Si los usas, aclara que aun no estan asignados ni validados.")
+    if partial:
+        result["note"] = "Ninguna causa coincide con todas las palabras; estas coinciden con alguna. Confirma con el usuario cual es."
+    if len(rows) > 1:
+        result["note"] = (result.get("note", "") + " Hay varias causas posibles: no mezcles sus datos; pregunta cual es si no es evidente.").strip()
+    if not rows:
+        result["hint"] = "Sin resultados: prueba con otra palabra (parte del nombre, cliente, contraparte o rol)."
     return result
+
+
+def _unassigned_matches(db: Session, user: User, words: list[str]) -> list[dict]:
+    tsquery = func.websearch_to_tsquery("spanish", " or ".join(words))
+    by_text = select(DocumentChunk.document_id).where(DocumentChunk.tsv.op("@@")(tsquery))
+    by_name = [Document.filename.ilike(f"%{w}%") for w in words]
+    docs = db.scalars(select(Document).where(documents_api._visible(user), Document.case_id.is_(None),
+                                             or_(Document.id.in_(by_text), *by_name)).order_by(Document.id.desc()).limit(5)).all()
+    return [_label(d, {}) for d in docs]
+
+
+def _list_documents(db: Session, user: User, a: ListDocumentsArgs) -> dict:
+    stmt = select(Document).where(documents_api._visible(user))
+    if a.case_id is not None:
+        stmt = stmt.where(_in_case(a.case_id))
+    if a.query:
+        stmt = stmt.where(Document.filename.ilike(f"%{a.query}%"))
+    docs = db.scalars(stmt.order_by(Document.id.desc()).limit(40)).all()
+    names = _case_names(db, {d.case_id for d in docs})
+    return {"documents": [_label(d, names) for d in docs], "sources": [{"type": "document", "id": d.id} for d in docs]}
+
+
+def _read_document(db: Session, user: User, a: ReadDocumentArgs) -> dict:
+    doc = documents_api._get_document(db, user, a.document_id)
+    pages: dict[int, list[str]] = {}
+    for page, chunk in db.execute(select(DocumentChunk.page, DocumentChunk.text).where(DocumentChunk.document_id == doc.id)
+                                  .order_by(DocumentChunk.page, DocumentChunk.id)):
+        pages.setdefault(page, []).append(chunk)
+    last = a.page_to or max(pages, default=0)
+    out, used, next_page = [], 0, None
+    for number in sorted(p for p in pages if a.page_from <= p <= last):
+        body = "\n".join(pages[number])
+        if used and used + len(body) > READ_CHARS:
+            next_page = number
+            break
+        out.append({"page": number, "text": body[:READ_CHARS]})
+        used += len(body)
+        if used >= READ_CHARS:
+            next_page = number + 1 if number + 1 in pages and number + 1 <= last else None
+            break
+    names = _case_names(db, {doc.case_id})
+    extractions = [{"field": e.field, "value": e.value, "status": e.status, "page": e.page, "method": e.method}
+                   for e in db.scalars(select(DocumentExtraction).where(DocumentExtraction.document_id == doc.id))]
+    result = {**_label(doc, names), "total_pages_with_text": len(pages), "pages": out, "extracted_fields": extractions,
+              "sources": [{"type": "document", "id": doc.id, "page": p["page"]} for p in out]}
+    if not pages:
+        result["note"] = "El documento no tiene texto extraido todavia (en proceso o necesita OCR)."
+    if next_page:
+        result["next_page"] = next_page
+        result["note"] = f"Contenido parcial: continua con read_document(page_from={next_page}) para leer el resto."
+    return result
+
+
+def _numbers(db: Session, user: User, a: NumbersArgs) -> dict:
+    doc = documents_api._get_document(db, user, a.document_id)
+    pages: dict[int, str] = {}
+    for page, chunk in db.execute(select(DocumentChunk.page, DocumentChunk.text).where(DocumentChunk.document_id == doc.id)
+                                  .order_by(DocumentChunk.page, DocumentChunk.id)):
+        pages[page] = (pages.get(page, "") + "\n" + chunk).strip()
+    found = analysis.extract_numbers(pages, a.contains)
+    names = _case_names(db, {doc.case_id})
+    return {**_label(doc, names), **found, "sources": [{"type": "document", "id": doc.id}],
+            "note": "Cada cifra trae pagina y contexto: citalas tal cual y usa calculate para sumar o comparar."}
+
+
+def _calculate(db: Session, user: User, a: CalcArgs) -> dict:
+    try:
+        value = analysis.calculate(a.expression)
+    except analysis.CalcError as exc:
+        return {"error": str(exc), "sources": []}
+    return {"expression": a.expression, "result": format(value.normalize(), "f"), "sources": []}
+
+
+def _search(db: Session, user: User, a: SearchArgs) -> dict:
+    scope = documents_api._visible(user)
+    if a.case_id is not None:
+        scope = scope & _in_case(a.case_id)
+    if a.document_id is not None:
+        scope = scope & (Document.id == a.document_id)
+
+    def text_hits(q: str) -> list[dict]:
+        tsquery = func.websearch_to_tsquery("spanish", q)
+        rank = func.ts_rank(DocumentChunk.tsv, tsquery)
+        headline = func.ts_headline("spanish", DocumentChunk.text, tsquery,
+                                    text("'MaxFragments=2, MaxWords=60, MinWords=15, StartSel=«, StopSel=»'"))
+        rows = db.execute(select(Document, DocumentChunk.page, headline, rank).join(DocumentChunk, DocumentChunk.document_id == Document.id)
+                          .where(scope, DocumentChunk.tsv.op("@@")(tsquery)).order_by(rank.desc()).limit(8)).all()
+        names = _case_names(db, {d.case_id for d, *_ in rows})
+        return [{**_label(d, names), "page": p, "snippet": s, "score": round(float(r), 3), "match": "texto"} for d, p, s, r in rows]
+
+    hits = text_hits(a.query)
+    note = None
+    if embeddings.enabled() and len(hits) < 5:
+        seen = {h["document_id"] for h in hits}
+        extras = [h for h in _semantic(db, scope, a.query) if h["document_id"] not in seen][:3]
+        if extras:
+            hits += extras
+            note = ("Las coincidencias marcadas como semantica son aproximadas por significado y pueden no responder la pregunta: "
+                    "comprueba que el fragmento realmente lo respalde antes de usarlas.")
+    if not hits:
+        words = [w for w in _words(a.query) if len(w) >= 4]
+        if len(words) > 1:
+            hits = text_hits(" or ".join(words))
+            note = "Coincidencias parciales: ningun documento contiene todas las palabras; contienen alguna de ellas."
+    result: dict = {"hits": hits, "sources": [{"type": "document", "id": h["document_id"], "page": h["page"]} for h in hits]}
+    if any(h["validation"].startswith("PENDIENTE") for h in hits):
+        extra = "Hay resultados de documentos PENDIENTES DE VALIDACION: indicalo en la respuesta."
+        note = f"{note} {extra}" if note else extra
+    if note:
+        result["note"] = note
+    if not hits:
+        result["hint"] = ("Sin resultados. La busqueda es por palabras: reintenta con 1 o 2 palabras clave, sinonimos o terminos relacionados, "
+                          "o usa list_documents/read_document para leer el documento directamente.")
+    return result
+
+
+def _semantic(db: Session, scope, q: str) -> list[dict]:
+    try:
+        vector = embeddings.embed([q])[0]
+    except Exception:
+        return []
+    distance = DocumentChunk.embedding.cosine_distance(vector)
+    rows = db.execute(select(Document, DocumentChunk.page, DocumentChunk.text, (1 - distance).label("sim"))
+                      .join(DocumentChunk, DocumentChunk.document_id == Document.id)
+                      .where(scope, DocumentChunk.embedding.is_not(None), (1 - distance) >= settings.semantic_min_similarity)
+                      .order_by(distance).limit(6)).all()
+    names = _case_names(db, {d.case_id for d, *_ in rows})
+    return [{**_label(d, names), "page": p, "snippet": t[:300], "score": round(float(s), 3), "match": "semantica",
+             "similarity": round(float(s), 2)} for d, p, t, s in rows]
+
+
+def _overview(db: Session, user: User, a: CaseArgs) -> dict:
+    case = cases_api.get_case(db, user, a.case_id)
+    client = db.get(Client, case.client_id)
+    parties = db.execute(select(CaseParty.role, Counterparty.name).join(Counterparty, Counterparty.id == CaseParty.counterparty_id)
+                         .where(CaseParty.case_id == case.id)).all()
+    docs = db.scalars(select(Document).where(Document.case_id == case.id, documents_api._visible(user)).order_by(Document.id.desc()).limit(30)).all()
+    names = {case.id: case.name}
+    events = db.scalars(select(CalendarEvent).where(CalendarEvent.case_id == case.id, CalendarEvent.status == "confirmed")
+                        .order_by(CalendarEvent.starts_at.desc()).limit(10)).all()
+    tasks = db.scalars(select(Task).where(Task.case_id == case.id, Task.done.is_(False)).limit(10)).all()
+    movements = db.scalars(select(CaseMovement).where(CaseMovement.case_id == case.id).order_by(CaseMovement.occurred_on.desc()).limit(10)).all()
+    return {
+        "case": {"case_id": case.id, "name": case.name, "caratula": case.caratula, "materia": case.materia, "rol": case.rol,
+                 "rit": case.rit, "ruc": case.ruc, "admin_state": case.admin_state, "procedural_state": case.procedural_state,
+                 "description": case.description, "client": client.name if client else None},
+        "parties": [{"role": r, "name": n} for r, n in parties],
+        "documents": [_label(d, names) for d in docs],
+        "events": [{"kind": e.kind, "title": e.title, "starts_at": e.starts_at.isoformat()} for e in events],
+        "pending_tasks": [{"title": t.title, "due_at": t.due_at.isoformat() if t.due_at else None} for t in tasks],
+        "recent_movements": [{"date": m.occurred_on.isoformat(), "text": m.description} for m in movements],
+        "sources": [{"type": "case", "id": case.id}] + [{"type": "document", "id": d.id} for d in docs],
+    }
 
 
 def _chronology(db: Session, user: User, a: CaseArgs) -> dict:
@@ -115,11 +355,17 @@ def _chronology(db: Session, user: User, a: CaseArgs) -> dict:
 
 
 TOOLS: dict[str, Tool] = {t.name: t for t in [
+    Tool("find_cases", "PRIMER PASO cuando la pregunta nombra un expediente, cliente, contraparte o rol: devuelve los expedientes que coinciden con su case_id, cliente y cantidad de documentos. Usa el case_id para acotar las demas herramientas", "cases:read", FindCasesArgs, _find_cases),
+    Tool("case_overview", "Ficha completa de UN expediente: datos, cliente, partes, documentos (con su estado de validacion), eventos, tareas y ultimas actuaciones", "cases:read", CaseArgs, _overview),
+    Tool("list_documents", "Lista documentos (aprobados y pendientes de validacion) con nombre, expediente, estado y paginas; filtra por expediente o nombre de archivo. Sin filtro muestra tambien los documentos recien subidos que aun no tienen expediente asignado", "cases:read", ListDocumentsArgs, _list_documents),
+    Tool("read_document", "Lee el texto de un documento por paginas (hasta ~6000 caracteres por llamada; si hay mas, indica next_page) y sus campos extraidos. Usala para analizar un documento completo, no solo un fragmento", "cases:read", ReadDocumentArgs, _read_document),
+    Tool("extract_numbers", "Extrae TODAS las cifras de un documento (montos, porcentajes, cantidades con unidad) y sus fechas, cada una con pagina y contexto. Usala para preguntas de valores, totales o cantidades", "cases:read", NumbersArgs, _numbers),
+    Tool("calculate", "Calculadora exacta (+ - * / % ** y parentesis). Usala SIEMPRE para sumar, restar, promediar o comparar cifras en vez de calcular de memoria", "cases:read", CalcArgs, _calculate),
+    Tool("search_documents", "Busca palabras en el texto de los documentos (aprobados y pendientes de validacion). Puede acotarse con case_id o document_id: HAZLO siempre que la pregunta se refiera a un expediente o documento concreto. Compara palabras, no sinonimos: usa 1 a 3 palabras clave y reintenta con otras si no hay resultados", "cases:read", SearchArgs, _search),
+    Tool("case_chronology", "Cronologia de un expediente con su origen", "cases:read", CaseArgs, _chronology),
     Tool("count_cases", "Cuenta expedientes visibles por materia o estado", "cases:read", CountCasesArgs, _count_cases),
     Tool("list_events", "Eventos confirmados en un rango de fechas", "cases:read", EventsArgs, _list_events),
     Tool("pending_tasks", "Tareas pendientes", "cases:read", NoArgs, _pending_tasks),
-    Tool("search_documents", "Busqueda textual en documentos aprobados. Compara palabras (no entiende sinonimos ni parafrasis) y exige que aparezcan todas: usa 1 a 3 palabras clave sustantivas, y si no hay resultados reintenta con otras palabras, sinonimos o terminos mas generales antes de concluir que no hay evidencia", "cases:read", SearchArgs, _search),
-    Tool("case_chronology", "Cronologia de un expediente con su origen", "cases:read", CaseArgs, _chronology),
 ]}
 
 

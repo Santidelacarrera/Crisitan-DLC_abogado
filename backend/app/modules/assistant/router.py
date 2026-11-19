@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
@@ -13,8 +15,14 @@ from app.modules.identity.models import User
 router = APIRouter(prefix="/assistant")
 
 
+class Turn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=4000)
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=2, max_length=1000)
+    history: list[Turn] = Field(default_factory=list, max_length=8)
 
 
 def _answer(tool: str, result: dict) -> str:
@@ -32,13 +40,12 @@ def _answer(tool: str, result: dict) -> str:
     if tool == "search_documents":
         hits = result["hits"]
         if not hits:
-            return "No encontre evidencia en los documentos aprobados a los que tienes acceso."
-        header = ("Coincidencias parciales (ningun documento contiene todas las palabras):\n" if result.get("note")
-                  else "Coincidencias en documentos aprobados:\n")
-        lines = [f"- Documento {h['document_id']}, pagina {h['page']}: {h['snippet']}"
-                 + (f" [aproximado por significado, similitud {h['similarity']}]" if h.get("match") == "semantica" else "")
-                 for h in hits]
-        return header + "\n".join(lines)
+            return "No encontre evidencia en los documentos a los que tienes acceso."
+        header = (result["note"] + chr(10)) if result.get("note") else "Coincidencias en documentos:" + chr(10)
+        lines = [f"- {h['filename']} (documento {h['document_id']}, expediente: {h['case_name']}), pagina {h['page']}: {h['snippet']}"
+                 + ("" if h["validation"].startswith("validado") else " [PENDIENTE DE VALIDACION]")
+                 + (f" [aproximado por significado, similitud {h['similarity']}]" if h["match"] == "semantica" else "") for h in hits]
+        return header + chr(10).join(lines)
     if tool == "case_chronology":
         if not result["items"]:
             return f"El expediente {result['case']['name']} no tiene actuaciones registradas."
@@ -60,7 +67,7 @@ def chat(
     notice = None
     if llm is not None:
         try:
-            result = chat_with_tools(db, user, body.message, llm)
+            result = chat_with_tools(db, user, body.message, llm, [t.model_dump() for t in body.history])
             audit.record(db, "assistant.llm_chat", org_id=user.organization_id, actor_id=user.id,
                          detail={"tools": result["tools_used"]})
             db.commit()

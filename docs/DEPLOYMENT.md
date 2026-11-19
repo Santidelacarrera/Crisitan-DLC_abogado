@@ -101,7 +101,7 @@ Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una
 | `LLM_MODEL` | Con `openai_compatible` | Modelo; debe soportar llamadas a herramientas (probado: `openai/gpt-oss-120b` en Groq). Para `anthropic` el valor por defecto es `claude-sonnet-5-5`. |
 | `LLM_EXTRACTION_ENABLED` | No | Ademas de `LLM_ENABLED`, permite que el modelo proponga datos al procesar un documento (partes, cuantia, tipo de resolucion). Envia el texto completo del documento al proveedor; cada propuesta exige una cita textual verificable y la confirma el abogado. |
 | `LLM_EXTRACTION_MAX_CHARS` | No | Caracteres del documento enviados al modelo para la extraccion (6000): acota el costo y la cuota por minuto del proveedor; el resto no se analiza. |
-| `LLM_MAX_TOOL_ROUNDS` | No | Maximo de rondas de herramientas por pregunta (6). |
+| `LLM_MAX_TOOL_ROUNDS` | No | Maximo de rondas de herramientas por pregunta (10). |
 
 ## Operacion
 

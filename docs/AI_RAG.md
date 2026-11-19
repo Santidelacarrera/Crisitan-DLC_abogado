@@ -22,17 +22,26 @@ fragmento responde) la medicion anterior fue 3 de 4. Un modelo mayor (por ejempl
 ### Antes de este modo (solo texto)
 
 Busqueda de texto completo de PostgreSQL (`to_tsvector('spanish')`, indice GIN) sobre fragmentos de ~1200 caracteres con su pagina.
-Solo se consultan documentos **aprobados** y de expedientes que el usuario puede ver; el filtro de permisos va antes del ranking.
+La busqueda de la API de documentos (`/search`) consulta solo documentos **aprobados**; el asistente tambien los pendientes, marcados. En ambos casos solo de expedientes que el usuario puede ver; el filtro de permisos va antes del ranking.
 Sin `EMBEDDINGS_ENABLED` no hay busqueda semantica: es la configuracion por defecto.
 
 ## Asistente
 
-- **Herramientas tipadas** (`backend/app/modules/assistant/tools.py`): contar expedientes, eventos por rango, tareas pendientes,
-  busqueda en documentos y cronologia de un expediente. Todas son de solo lectura, validan sus parametros con Pydantic, reutilizan
-  las mismas consultas y permisos que la API y devuelven las fuentes usadas. No existe una herramienta que reciba SQL.
+- **Herramientas tipadas** (`backend/app/modules/assistant/tools.py`), todas de solo lectura, con parametros validados por Pydantic, los mismos
+  permisos que la API y las fuentes usadas en la respuesta. No existe una herramienta que reciba SQL.
+  - `find_cases`: resuelve un expediente por nombre, rol, cliente o contraparte (varias palabras, tolera "la red y los sensores").
+  - `case_overview`, `case_chronology`, `list_documents`, `count_cases`, `list_events`, `pending_tasks`.
+  - `read_document`: lee un documento por paginas (~6000 caracteres por llamada, con `next_page`) y sus campos extraidos.
+  - `extract_numbers`: todas las cifras de un documento (montos, porcentajes, cantidades con unidad) y sus fechas, con pagina y contexto.
+  - `calculate`: aritmetica exacta sin `eval`; el modelo no hace cuentas de cabeza.
+  - `search_documents`: por palabras (y semantica si esta activa), acotable por `case_id` o `document_id`.
+  Cada resultado de documento trae nombre, expediente y estado de validacion. **Los documentos pendientes de validacion tambien se
+  consultan**, marcados como "PENDIENTE DE VALIDACION" (informacion no confirmada por el abogado); antes solo se veian los aprobados, y
+  un documento recien subido no aparecia, de modo que el asistente respondia con otro expediente. Un documento sin expediente
+  asignado cuenta como del expediente que se le sugirio.
 - **Modo por reglas** (por defecto): un enrutador de expresiones regulares elige la herramienta; la respuesta se arma con plantillas.
   Entiende cinco tipos de consulta y lo dice cuando no entiende.
-- **Modo LLM** (opcional, `LLM_ENABLED=true`): el modelo decide que herramientas llamar en un bucle acotado (`LLM_MAX_TOOL_ROUNDS`, 6).
+- **Modo LLM** (opcional, `LLM_ENABLED=true`): el modelo decide que herramientas llamar en un bucle acotado (`LLM_MAX_TOOL_ROUNDS`, 10). El prompt le impone un metodo: acotar primero el expediente o documento, leer la evidencia completa, calcular con la calculadora, responder con cita (documento, pagina) y marcar lo pendiente de validacion. La interfaz envia hasta 4 turnos previos para preguntas de seguimiento y muestra los pasos de herramienta usados.
   Hay dos proveedores tras una misma interfaz: `anthropic` y `openai_compatible` (Groq, OpenAI u otro con formato chat/completions).
   El prompt incluye la fecha actual para resolver "hoy" o "esta semana"; si el proveedor limita por tokens, se respeta un `Retry-After` corto una vez.
   Las herramientas corren con los permisos del usuario que pregunta; si el modelo pide una herramienta inexistente o un expediente

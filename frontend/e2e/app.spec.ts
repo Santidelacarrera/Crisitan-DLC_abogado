@@ -61,8 +61,8 @@ test("flujo del abogado: cliente, expediente, documento, revision, aprobacion y 
   await page.goto("/assistant");
   await page.getByPlaceholder("Pregunta sobre tus expedientes").fill("busca audiencia de conciliacion");
   await page.getByRole("button", { name: "Enviar" }).click();
-  await expect(page.getByText(/Documento \d+, pagina 1/)).toBeVisible();
-  await expect(page.getByText(/Fuentes: document/)).toBeVisible();
+  await expect(page.getByText(/documento \d+, expediente: .*pagina 1/)).toBeVisible();
+  await expect(page.getByRole("link", { name: /Documento \d+, p\.1/ })).toBeVisible();
 });
 
 test("calendario: un evento nuevo aparece en la vista semanal", async ({ page }) => {

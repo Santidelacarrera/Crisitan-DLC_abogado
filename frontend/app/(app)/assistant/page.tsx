@@ -1,10 +1,24 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { api, errorText } from "@/lib/api";
 import { ErrorBox, PageTitle } from "@/components/ui";
 
-type Reply = { answer: string; tool: string | null; mode: "rules" | "llm"; grounded?: boolean; notice?: string | null; sources: { type: string; id?: number; page?: number }[] };
+type Source = { type: string; id?: number; page?: number };
+type Reply = { answer: string; tool: string | null; mode: "rules" | "llm"; grounded?: boolean; notice?: string | null; sources: Source[]; trace?: { tool: string; args: Record<string, unknown> }[] };
 type Turn = { question: string; reply: Reply };
+
+const SOURCE_LABEL: Record<string, string> = { document: "Documento", case: "Expediente", event: "Evento", task: "Tarea", case_movement: "Actuacion", judicial_movement: "Actuacion externa" };
+
+function Bold({ text }: { text: string }) {
+  return <>{text.split("**").map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part))}</>;
+}
+
+function SourceLink({ s }: { s: Source }) {
+  const label = `${SOURCE_LABEL[s.type] ?? s.type} ${s.id ?? ""}${s.page ? `, p.${s.page}` : ""}`;
+  const href = s.type === "document" ? `/documents/${s.id}` : s.type === "case" ? `/cases/${s.id}` : null;
+  return href ? <Link href={href} className="underline">{label}</Link> : <>{label}</>;
+}
 
 export default function AssistantPage() {
   const [message, setMessage] = useState("");
@@ -17,7 +31,11 @@ export default function AssistantPage() {
     setBusy(true);
     setError(null);
     try {
-      const reply = await api<Reply>("/assistant/chat", { method: "POST", json: { message } });
+      const history = turns.slice(-4).flatMap((t) => [
+        { role: "user", content: t.question },
+        { role: "assistant", content: t.reply.answer.slice(0, 4000) },
+      ]);
+      const reply = await api<Reply>("/assistant/chat", { method: "POST", json: { message, history } });
       setTurns([...turns, { question: message, reply }]);
       setMessage("");
     } catch (err) {
@@ -37,15 +55,28 @@ export default function AssistantPage() {
         {turns.map((t, i) => (
           <div key={i} className="card">
             <div className="text-sm font-medium">{t.question}</div>
-            <pre className="mt-2 whitespace-pre-wrap font-sans text-sm">{t.reply.answer}</pre>
+            <pre className="mt-2 whitespace-pre-wrap font-sans text-sm"><Bold text={t.reply.answer} /></pre>
             {t.reply.mode === "llm" && !t.reply.grounded && (
               <p className="mt-2 rounded bg-amber-50 p-2 text-xs text-amber-900">Esta respuesta no se apoyo en datos del sistema: verificala antes de usarla.</p>
             )}
             {t.reply.notice && <p className="mt-2 text-xs text-slate-500">El modelo de lenguaje no respondio; se uso el modo por reglas.</p>}
             {t.reply.sources.length > 0 && (
               <div className="mt-2 text-xs text-slate-500">
-                Fuentes: {t.reply.sources.map((s) => `${s.type} ${s.id ?? ""}${s.page ? ` p.${s.page}` : ""}`).join("; ")}
+                Fuentes:{" "}
+                {t.reply.sources.map((s, j) => (
+                  <span key={j}>{j > 0 && "; "}<SourceLink s={s} /></span>
+                ))}
               </div>
+            )}
+            {t.reply.trace && t.reply.trace.length > 0 && (
+              <details className="mt-2 text-xs text-slate-500">
+                <summary className="cursor-pointer">Como lo respondi ({t.reply.trace.length} pasos)</summary>
+                <ol className="mt-1 list-decimal pl-5">
+                  {t.reply.trace.map((step, j) => (
+                    <li key={j}>{step.tool}({Object.entries(step.args).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `${k}: ${String(v)}`).join(", ")})</li>
+                  ))}
+                </ol>
+              </details>
             )}
           </div>
         ))}

@@ -58,10 +58,12 @@ def test_events_tomorrow(lawyer):
 def test_document_answers_cite_document_and_page(lawyer):
     case_id = new_case(lawyer)
     doc_id = upload(lawyer, make_pdf(["La demandada debe restituir el inmueble arrendado."])).json()["id"]
-    assert "No encontre evidencia" in ask(lawyer, "busca restituir inmueble")["answer"]
+    pending = ask(lawyer, "busca restituir inmueble")["answer"]
+    assert "doc.pdf" in pending and "PENDIENTE DE VALIDACION" in pending
     lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
     answer = ask(lawyer, "busca restituir inmueble")
     assert answer["sources"] == [{"type": "document", "id": doc_id, "page": 1}]
+    assert "PENDIENTE" not in answer["answer"] and "Caso" in answer["answer"]
 
 
 def test_chronology_labels_external_source_as_unofficial(lawyer):
@@ -189,7 +191,7 @@ def test_search_broadens_to_any_word_only_when_exact_match_finds_nothing(lawyer)
     lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
 
     exact = ask(lawyer, "busca inmueble rentas")
-    assert exact["answer"].startswith("Coincidencias en documentos aprobados")
+    assert exact["answer"].startswith("Coincidencias en documentos:")
 
     partial = ask(lawyer, "busca inmueble criptomonedas")
     assert partial["answer"].startswith("Coincidencias parciales") and partial["sources"][0]["id"] == doc_id
@@ -207,3 +209,117 @@ def test_broadened_search_still_respects_permissions(lawyer):
     sec = TestClient(app)
     login(sec, "s@a.cl")
     assert "No encontre evidencia" in ask(sec, "busca transaccion criptomonedas")["answer"]
+
+
+def run_tools(lawyer, use_llm, calls):
+    """Un modelo guionado que pide las herramientas dadas y devuelve sus resultados tal como los veria el modelo."""
+    import json
+
+    out = {}
+
+    def script(call, body):
+        if call == 1:
+            return {"stop_reason": "tool_use", "content": [
+                {"type": "tool_use", "id": f"tu_{i}", "name": name, "input": args} for i, (name, args) in enumerate(calls)]}
+        blocks = [b for b in body["messages"][-1]["content"] if b["type"] == "tool_result"]
+        out["results"] = [json.loads(b["content"]) if not b.get("is_error") else {"error": b["content"]} for b in blocks]
+        return {"stop_reason": "end_turn", "content": [{"type": "text", "text": "ok"}]}
+
+    client, _ = _llm_with(script)
+    use_llm(client)
+    ask(lawyer, "pregunta")
+    return out["results"]
+
+
+def _two_cases_with_docs(lawyer):
+    client_id = lawyer.post("/api/v1/clients", json={"name": "Redes y Sensores SpA"}).json()["id"]
+    other_id = lawyer.post("/api/v1/clients", json={"name": "Inmobiliaria Otra Ltda"}).json()["id"]
+    sensors = lawyer.post("/api/v1/cases", json={"name": "Red de sensores", "client_id": client_id}).json()["id"]
+    other = lawyer.post("/api/v1/cases", json={"name": "Arriendo Otra", "client_id": other_id}).json()["id"]
+    d1 = upload(lawyer, make_pdf(["Contrato de red de sensores. Valor total del contrato: $ 12.500.000. Cantidad: 48 sensores."]), "sensores.pdf").json()["id"]
+    d2 = upload(lawyer, make_pdf(["Contrato de arriendo. Valor total del contrato: $ 3.200.000. Cantidad: 2 oficinas."]), "arriendo.pdf").json()["id"]
+    lawyer.post(f"/api/v1/documents/{d2}/approve", json={"case_id": other})
+    lawyer.post(f"/api/v1/documents/{d1}/approve", json={"case_id": sensors})
+    return sensors, other, d1, d2
+
+
+def test_search_scoped_to_case_never_mixes_cases(lawyer, use_llm):
+    sensors, other, d1, d2 = _two_cases_with_docs(lawyer)
+    scoped, unscoped = run_tools(lawyer, use_llm, [
+        ("search_documents", {"query": "valor total contrato", "case_id": sensors}),
+        ("search_documents", {"query": "valor total contrato"})])
+    assert {h["document_id"] for h in scoped["hits"]} == {d1}
+    assert {h["case_name"] for h in unscoped["hits"]} == {"Red de sensores", "Arriendo Otra"}
+
+
+def test_pending_documents_are_found_but_flagged(lawyer, use_llm):
+    case_id = new_case(lawyer)
+    doc_id = upload(lawyer, make_pdf(["Informe tecnico: potencia instalada 750 kW."]), "informe.pdf").json()["id"]
+    (result,) = run_tools(lawyer, use_llm, [("search_documents", {"query": "potencia instalada"})])
+    assert result["hits"][0]["document_id"] == doc_id
+    assert result["hits"][0]["validation"].startswith("PENDIENTE") and "PENDIENTES" in result["note"]
+    assert case_id
+
+
+def test_find_cases_resolves_by_client_and_name_words(lawyer, use_llm):
+    sensors, other, *_ = _two_cases_with_docs(lawyer)
+    by_name, by_client, none = run_tools(lawyer, use_llm, [
+        ("find_cases", {"query": "la red y los sensores"}),
+        ("find_cases", {"query": "Inmobiliaria Otra"}),
+        ("find_cases", {"query": "zzzxxx"})])
+    assert [c["case_id"] for c in by_name["cases"]][0] == sensors
+    assert [c["case_id"] for c in by_client["cases"]] == [other]
+    assert none["cases"] == [] and "hint" in none
+
+
+def test_read_document_numbers_and_calculator(lawyer, use_llm):
+    sensors, _, d1, _ = _two_cases_with_docs(lawyer)
+    read, numbers, calc, bad, forbidden = run_tools(lawyer, use_llm, [
+        ("read_document", {"document_id": d1}),
+        ("extract_numbers", {"document_id": d1, "contains": "valor"}),
+        ("calculate", {"expression": "12500000 / 48"}),
+        ("calculate", {"expression": "__import__('os').system('x')"}),
+        ("read_document", {"document_id": 99999})])
+    assert "Valor total del contrato" in read["pages"][0]["text"] and read["case_name"] == "Red de sensores"
+    assert read["validation"].startswith("validado")
+    money = [f for f in numbers["figures"] if f["kind"] == "dinero"]
+    assert money and money[0]["value"] == 12500000.0 and money[0]["page"] == 1
+    assert calc["result"] == "260416.6666666666666666666667"
+    assert "error" in bad and "error" in forbidden
+
+
+def test_cannot_read_documents_of_hidden_cases(lawyer, use_llm):
+    case_id = new_case(lawyer, is_restricted=True)
+    doc_id = upload(lawyer, make_pdf(["Secreto reservado del caso."]), "reservado.pdf").json()["id"]
+    lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
+    lawyer.post("/api/v1/users", json={"email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
+    sec = TestClient(app)
+    login(sec, "s@a.cl")
+    read, search, found = run_tools(sec, use_llm, [
+        ("read_document", {"document_id": doc_id}), ("search_documents", {"query": "reservado"}), ("find_cases", {"query": "Caso"})])
+    assert "error" in read and search["hits"] == [] and found["cases"] == []
+
+
+def test_conversation_history_reaches_the_model_and_is_bounded(lawyer, use_llm):
+    seen = {}
+
+    def script(call, body):
+        seen["messages"] = body["messages"]
+        return {"stop_reason": "end_turn", "content": [{"type": "text", "text": "ok"}]}
+
+    client, _ = _llm_with(script)
+    use_llm(client)
+    history = [{"role": "user", "content": "valor del contrato de sensores"}, {"role": "assistant", "content": "12.500.000"}]
+    r = lawyer.post("/api/v1/assistant/chat", json={"message": "y cuanto sale cada uno", "history": history})
+    assert r.status_code == 200
+    assert [m["content"] for m in seen["messages"]] == ["valor del contrato de sensores", "12.500.000", "y cuanto sale cada uno"]
+    assert lawyer.post("/api/v1/assistant/chat", json={"message": "hola", "history": [{"role": "system", "content": "x"}]}).status_code == 422
+    assert lawyer.post("/api/v1/assistant/chat", json={"message": "hola", "history": history * 5}).status_code == 422
+
+
+def test_find_cases_surfaces_unassigned_uploaded_documents(lawyer, use_llm):
+    sensors, *_ = _two_cases_with_docs(lawyer)
+    fresh = upload(lawyer, make_pdf(["Informe de calibracion de la red de sensores de temperatura."]), "calibracion.pdf").json()["id"]
+    (found,) = run_tools(lawyer, use_llm, [("find_cases", {"query": "red de sensores"})])
+    assert [d["document_id"] for d in found["unassigned_documents"]] == [fresh]
+    assert found["unassigned_documents"][0]["case_name"] == "sin expediente asignado" and "unassigned_note" in found

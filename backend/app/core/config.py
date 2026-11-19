@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     llm_base_url: str | None = None
     llm_model: str | None = None
-    llm_max_tool_rounds: int = 6
+    llm_max_tool_rounds: int = 10
     llm_extraction_enabled: bool = False
     llm_extraction_max_chars: int = 6000
     embeddings_enabled: bool = False
