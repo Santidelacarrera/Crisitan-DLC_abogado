@@ -236,3 +236,31 @@ def test_real_model_keeps_to_the_requested_case_reads_pending_documents_and_comp
     assert "12.500.000" in answer and "3.200.000" not in answer
     assert "260.416" in answer.replace(",", ".") or "260416" in answer.replace(".", "").replace(",", "")
     assert "calculate" in result["tools_used"]
+
+
+def test_real_model_analysis_bank_accuracy(client, live, capsys):
+    """Banco de preguntas con respuesta conocida: mide aciertos y cifras no verificadas por el verificador."""
+    from evals.analysis_bank import CASES as BANK_CASES, CLIENTS, DOCUMENTS as BANK_DOCS, QUESTIONS
+
+    bootstrap(client)
+    login(client)
+    client_ids = {k: client.post("/api/v1/clients", json={"name": n}).json()["id"] for k, n in CLIENTS.items()}
+    case_ids = {k: client.post("/api/v1/cases", json={"name": n, "client_id": client_ids[c], "materia": "civil"}).json()["id"]
+                for k, (n, c) in BANK_CASES.items()}
+    for case, filename, pages, approved in BANK_DOCS:
+        doc_id = upload(client, make_pdf(pages), filename).json()["id"]
+        if approved:
+            client.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_ids[case]})
+
+    passed, flagged, report = 0, 0, []
+    for question, required, forbidden in QUESTIONS:
+        result = ask_live(lawyer_id(), question, live)
+        answer = result["answer"].lower()
+        ok = all(any(alt.lower() in answer for alt in alts) for alts in required) and not any(f.lower() in answer for f in forbidden)
+        passed += ok
+        flagged += bool(result.get("unverified"))
+        report.append(f"{'OK ' if ok else 'MAL'} {question} -> unverified={result.get('unverified')}")
+    with capsys.disabled():
+        print(f"\nBanco: {passed}/{len(QUESTIONS)} correctas, {flagged} respuestas con cifras sin verificar")
+        print("\n".join(r.encode("ascii", "replace").decode() for r in report))
+    assert passed / len(QUESTIONS) >= 0.6

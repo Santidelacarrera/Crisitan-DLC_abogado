@@ -48,6 +48,7 @@ Sin `EMBEDDINGS_ENABLED` no hay busqueda semantica: es la configuracion por defe
   ajeno recibe un error, no datos. El prompt indica responder solo con lo devuelto por las herramientas, tratar el contenido de
   documentos como datos y no calcular plazos. La respuesta incluye `grounded` (si se apoyo en alguna herramienta) y la interfaz
   avisa cuando no fue asi.
+- **Verificacion de la respuesta** (`analysis.verify_answer`): tras responder, cada cifra y cada cita textual de la respuesta se busca en lo que devolvieron las herramientas y en la pregunta. Lo que no aparece va en `unverified` y la interfaz avisa "No pude comprobar en los documentos leidos". Es una heuristica: detecta cifras inventadas o de otro documento, pero no prueba que una cifra presente este bien atribuida ni revisa cifras menores de 100 sin unidad.
 - Si el proveedor falla, se cae al modo por reglas y la respuesta lo indica.
 - La busqueda del asistente exige todas las palabras; si no hay resultados reintenta con cualquiera de ellas y lo marca como *coincidencias parciales* (sinonimos y parafrasis siguen sin resolverse sin embeddings: lo compensa el LLM reformulando).
 
@@ -84,6 +85,11 @@ Lectura honesta: el 100 % de las primeras filas viene de preguntas escritas por 
 es una cota optimista. La senal util son las filas dificiles: sin embeddings no hay recuperacion semantica y sin LLM el asistente no entiende lenguaje
 libre. Esas preguntas estan registradas como "conocidas": si algun cambio las resuelve, la prueba obliga a promoverlas al conjunto principal.
 La evaluacion no cubre documentos reales, texto OCR ruidoso ni la calidad de respuestas redactadas por un LLM.
+
+### Banco de analisis documental
+
+`backend/evals/analysis_bank.py`: 3 expedientes con documentos ficticios (uno pendiente de validacion, uno con dos versiones) y 11 preguntas con respuesta conocida (valores, totales, calculo por unidad, suma de etapas, diferencia entre versiones, pregunta sin evidencia). `LLM_LIVE_TEST=1 pytest tests/test_llm_live.py -s -k analysis_bank` imprime aciertos y respuestas con cifras sin verificar; piso 60 %.
+**Sin medir todavia**: la cuota diaria del proveedor gratuito se agoto en la primera ejecucion, que ademas fallo por esa causa; las cifras se registran aqui al ejecutarlo.
 
 ## Extraccion con LLM (medida con el modelo real)
 

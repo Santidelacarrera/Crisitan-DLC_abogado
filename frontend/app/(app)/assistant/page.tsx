@@ -5,7 +5,7 @@ import { api, errorText } from "@/lib/api";
 import { ErrorBox, PageTitle } from "@/components/ui";
 
 type Source = { type: string; id?: number; page?: number };
-type Reply = { answer: string; tool: string | null; mode: "rules" | "llm"; grounded?: boolean; notice?: string | null; sources: Source[]; trace?: { tool: string; args: Record<string, unknown> }[] };
+type Reply = { answer: string; tool: string | null; mode: "rules" | "llm"; grounded?: boolean; notice?: string | null; sources: Source[]; trace?: { tool: string; args: Record<string, unknown> }[]; unverified?: { kind: "figure" | "quote"; text: string }[] };
 type Turn = { question: string; reply: Reply };
 
 const SOURCE_LABEL: Record<string, string> = { document: "Documento", case: "Expediente", event: "Evento", task: "Tarea", case_movement: "Actuacion", judicial_movement: "Actuacion externa" };
@@ -58,6 +58,11 @@ export default function AssistantPage() {
             <pre className="mt-2 whitespace-pre-wrap font-sans text-sm"><Bold text={t.reply.answer} /></pre>
             {t.reply.mode === "llm" && !t.reply.grounded && (
               <p className="mt-2 rounded bg-amber-50 p-2 text-xs text-amber-900">Esta respuesta no se apoyo en datos del sistema: verificala antes de usarla.</p>
+            )}
+            {t.reply.unverified && t.reply.unverified.length > 0 && (
+              <p className="mt-2 rounded bg-amber-50 p-2 text-xs text-amber-900">
+                No pude comprobar en los documentos leidos: {t.reply.unverified.map((u) => u.text).join("; ")}. Revisalo en el documento antes de usarlo.
+              </p>
             )}
             {t.reply.notice && <p className="mt-2 text-xs text-slate-500">El modelo de lenguaje no respondio; se uso el modo por reglas.</p>}
             {t.reply.sources.length > 0 && (

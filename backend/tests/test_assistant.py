@@ -323,3 +323,35 @@ def test_find_cases_surfaces_unassigned_uploaded_documents(lawyer, use_llm):
     (found,) = run_tools(lawyer, use_llm, [("find_cases", {"query": "red de sensores"})])
     assert [d["document_id"] for d in found["unassigned_documents"]] == [fresh]
     assert found["unassigned_documents"][0]["case_name"] == "sin expediente asignado" and "unassigned_note" in found
+
+
+def test_verify_answer_flags_figures_and_quotes_missing_from_evidence():
+    from app.modules.assistant.analysis import verify_answer
+
+    evidence = ['{"text": "Valor total del contrato: $ 12.500.000. Cantidad: 48 sensores."}', '{"result": "260416.6666666666666666666667"}']
+    ok = ("El valor es $12.500.000 por 48 sensores, es decir 260.416,67 por unidad: "
+          "«Valor total del contrato: $ 12.500.000».")
+    assert verify_answer(ok, evidence) == []
+    bad = verify_answer("El valor es $3.200.000 y dice «Valor total del arriendo mensual pactado».", evidence)
+    assert {"kind": "figure", "text": "$3.200.000"} in bad
+    assert any(f["kind"] == "quote" for f in bad)
+    assert verify_answer("Son 2 partes, punto 1.", evidence) == []
+
+
+def test_llm_answer_with_invented_figure_is_flagged_and_correct_one_is_not(lawyer, use_llm):
+    _, _, d1, _ = _two_cases_with_docs(lawyer)
+
+    def run(answer):
+        def script(call, body):
+            if call == 1:
+                return {"stop_reason": "tool_use", "content": [
+                    {"type": "tool_use", "id": "tu_1", "name": "read_document", "input": {"document_id": d1}}]}
+            return {"stop_reason": "end_turn", "content": [{"type": "text", "text": answer}]}
+
+        client, _ = _llm_with(script)
+        use_llm(client)
+        return ask(lawyer, "cual es el valor del contrato de sensores")
+
+    assert run("El valor total es $12.500.000 (pagina 1).")["unverified"] == []
+    flagged = run("El valor total es $3.200.000 (pagina 1).")["unverified"]
+    assert flagged == [{"kind": "figure", "text": "$3.200.000"}]

@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.modules.assistant import analysis
 from app.modules.assistant.tools import ToolDenied, available_tools, run_tool
 from app.modules.identity.models import User
 
@@ -216,13 +217,15 @@ def get_llm() -> LlmClient | None:
     return OpenAICompatibleClient() if settings.llm_provider == "openai_compatible" else AnthropicClient()
 
 
-def _run_call(db: Session, user: User, call: ToolCall, sources: list[dict]) -> ToolResult:
+def _run_call(db: Session, user: User, call: ToolCall, sources: list[dict], evidence: list[str]) -> ToolResult:
     if call.invalid:
         return ToolResult(call.id, "Parametros invalidos.", True)
     try:
         output = run_tool(db, user, call.name, call.args)
         sources.extend(output.pop("sources", []))
-        return ToolResult(call.id, json.dumps(output, default=str, ensure_ascii=False))
+        text = json.dumps(output, default=str, ensure_ascii=False)
+        evidence.append(text)
+        return ToolResult(call.id, text)
     except ToolDenied:
         return ToolResult(call.id, "Herramienta no disponible para este usuario.", True)
     except HTTPException:
@@ -238,16 +241,18 @@ def chat_with_tools(db: Session, user: User, message: str, client: LlmClient, hi
     sources: list[dict] = []
     used: list[str] = []
     trace: list[dict] = []
+    evidence: list[str] = [message, *(t.get("content", "") for t in history)]
     for _ in range(settings.llm_max_tool_rounds):
         turn = client.complete(state, tools)
         if not turn.calls:
             unique = [dict(t) for t in {tuple(sorted(s.items())) for s in sources}]
-            return {"answer": turn.text, "sources": unique, "tools_used": used, "grounded": bool(unique), "trace": trace}
+            return {"answer": turn.text, "sources": unique, "tools_used": used, "grounded": bool(unique), "trace": trace,
+                    "unverified": analysis.verify_answer(turn.text, evidence)}
         results = []
         for call in turn.calls:
             used.append(call.name)
             trace.append({"tool": call.name, "args": call.args})
-            results.append(_run_call(db, user, call, sources))
+            results.append(_run_call(db, user, call, sources, evidence))
         client.add_results(state, results)
     return {"answer": "No pude completar la consulta con las herramientas disponibles.",
-            "sources": [], "tools_used": used, "grounded": False, "trace": trace}
+            "sources": [], "tools_used": used, "grounded": False, "trace": trace, "unverified": []}

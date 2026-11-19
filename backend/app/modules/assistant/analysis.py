@@ -81,3 +81,42 @@ def extract_numbers(pages: dict[int, str], contains: str | None = None, limit: i
                             "context": context})
     truncated = len(figures) > limit
     return {"figures": figures[:limit], "dates": dates[:40], "total_figures": len(figures), "truncated": truncated}
+
+
+_QUOTE = re.compile(r"[«\"“]([^«»\"“”]{15,300})[»\"”]")
+_MARKUP = re.compile(r"[\*_`#>]")
+
+
+def _norm(text: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", _MARKUP.sub(" ", text).lower()).split())
+
+
+def _figures(text: str) -> list[tuple[str, float, int]]:
+    masked = _DATE.sub(lambda m: " " * len(m.group(0)), text)
+    out = []
+    for m in _NUMBER.finditer(masked):
+        value = parse_number(m.group(2))
+        if value is not None:
+            decimals = len(re.split(r"[.,]", m.group(2))[-1]) if re.search(r"[.,]\d{1,2}$", m.group(2)) else 0
+            shown = (m.group(1) or "").strip() + m.group(2) + ("%" if (m.group(3) or "").strip() == "%" else "")
+            out.append((shown, value, decimals))
+    return out
+
+
+def verify_answer(answer: str, evidence: list[str]) -> list[dict]:
+    """Cifras y citas textuales de la respuesta que no aparecen en lo devuelto por las herramientas ni en la pregunta.
+    Una cifra pequena sin unidad (numeracion, 'dos partes') no se revisa. Heuristica: marca para revisar, no prueba."""
+    haystack = "\n".join(evidence)
+    known = [v for _, v, _ in _figures(haystack)]
+    flagged: list[dict] = []
+    for raw, value, decimals in _figures(answer):
+        if abs(value) < 100 and float(value).is_integer() and "%" not in raw and "$" not in raw:
+            continue
+        tolerance = 0.5 * 10 ** -decimals
+        if not any(abs(value - k) <= tolerance for k in known):
+            flagged.append({"kind": "figure", "text": raw})
+    norm_haystack = _norm(haystack)
+    for quote in _QUOTE.findall(answer):
+        if _norm(quote) not in norm_haystack:
+            flagged.append({"kind": "quote", "text": quote.strip()[:120]})
+    return flagged
