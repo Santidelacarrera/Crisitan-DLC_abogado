@@ -147,14 +147,27 @@ def _suggest_case(db: Session, doc: Document, candidates) -> int | None:
     return matches[0] if len(set(matches)) == 1 else None
 
 
+def split_chunks(text: str, size: int = CHUNK_CHARS) -> list[str]:
+    """Fragmentos de hasta `size` caracteres cortados en parrafo, oracion o espacio: un corte a mitad de palabra
+    rompe la busqueda por palabras y el vector de ese fragmento. Sin solapamiento: read_document los concatena."""
+    pieces, start = [], 0
+    while start < len(text):
+        end = min(start + size, len(text))
+        if end < len(text):
+            for separator in ("\n", ". ", " "):
+                cut = text.rfind(separator, start + size // 2, end)
+                if cut != -1:
+                    end = cut + len(separator)
+                    break
+        if piece := text[start:end].strip():
+            pieces.append(piece)
+        start = end
+    return pieces
+
+
 def _store_chunks(db: Session, doc: Document, pages: list[str]) -> None:
-    chunks = []
-    for number, text in enumerate(pages, start=1):
-        for start in range(0, len(text), CHUNK_CHARS):
-            piece = text[start: start + CHUNK_CHARS].strip()
-            if piece:
-                chunks.append(DocumentChunk(organization_id=doc.organization_id, document_id=doc.id,
-                                            page=number, text=piece))
+    chunks = [DocumentChunk(organization_id=doc.organization_id, document_id=doc.id, page=number, text=piece)
+              for number, text in enumerate(pages, start=1) for piece in split_chunks(text)]
     if embeddings.enabled() and chunks:
         try:
             for chunk, vector in zip(chunks, embeddings.embed([c.text for c in chunks])):
