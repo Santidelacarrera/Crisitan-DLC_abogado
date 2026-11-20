@@ -261,6 +261,10 @@ def _calculate(db: Session, user: User, a: CalcArgs) -> dict:
     return {"expression": a.expression, "result": format(value.normalize(), "f"), "sources": []}
 
 
+CANDIDATES = 25
+RRF_K = 60  # constante habitual de Reciprocal Rank Fusion: suaviza el peso del primer puesto de cada lista
+
+
 def _search(db: Session, user: User, a: SearchArgs) -> dict:
     scope = documents_api._visible(user)
     if a.case_id is not None:
@@ -268,44 +272,47 @@ def _search(db: Session, user: User, a: SearchArgs) -> dict:
     if a.document_id is not None:
         scope = scope & (Document.id == a.document_id)
 
-    rerank = embeddings.rerank_enabled()
-
     def text_hits(q: str) -> list[dict]:
         tsquery = func.websearch_to_tsquery("spanish", q)
         rank = func.ts_rank(DocumentChunk.tsv, tsquery)
         headline = func.ts_headline("spanish", DocumentChunk.text, tsquery,
                                     text("'MaxFragments=2, MaxWords=60, MinWords=15, StartSel=«, StopSel=»'"))
-        rows = db.execute(select(Document, DocumentChunk.page, headline, rank, DocumentChunk.text)
+        rows = db.execute(select(Document, DocumentChunk.id, DocumentChunk.page, DocumentChunk.section, headline, rank, DocumentChunk.text)
                           .join(DocumentChunk, DocumentChunk.document_id == Document.id)
-                          .where(scope, DocumentChunk.tsv.op("@@")(tsquery)).order_by(rank.desc()).limit(20 if rerank else 8)).all()
+                          .where(scope, DocumentChunk.tsv.op("@@")(tsquery)).order_by(rank.desc()).limit(CANDIDATES)).all()
         names = _case_names(db, {d.case_id for d, *_ in rows})
-        return [{**_label(d, names), "page": p, "snippet": s, "score": round(float(r), 3), "match": "texto", "_text": t}
-                for d, p, s, r, t in rows]
+        return [{**_label(d, names), "page": p, "section": sec, "snippet": s, "match": "texto", "_id": cid, "_text": t}
+                for d, cid, p, sec, s, r, t in rows]
 
-    hits = text_hits(a.query)
+    lexical = text_hits(a.query)
     note = None
-    if embeddings.enabled() and (rerank or len(hits) < 5):
-        seen = {h["document_id"] for h in hits}
-        extras = [h for h in _semantic(db, scope, a.query) if h["document_id"] not in seen][:6 if rerank else 3]
-        if extras:
-            hits += extras
-            note = ("Las coincidencias marcadas como semantica son aproximadas por significado y pueden no responder la pregunta: "
-                    "comprueba que el fragmento realmente lo respalde antes de usarlas.")
-    if not hits or rerank:
+    if not lexical:
         words = [w for w in _words(a.query) if len(w) >= 4]
-        if len(words) > 1:
-            partial = [h for h in text_hits(" or ".join(words)) if (h["document_id"], h["page"]) not in {(x["document_id"], x["page"]) for x in hits}]
-            if partial and not hits:
-                note = "Coincidencias parciales: ningun documento contiene todas las palabras; contienen alguna de ellas."
-            hits += partial
-    if rerank:
-        # El reranker juzga cada candidato contra la pregunta completa: reemplaza el orden por palabras y descarta lo irrelevante.
+        if len(words) > 1 and (lexical := text_hits(" or ".join(words))):
+            note = "Coincidencias parciales: ningun documento contiene todas las palabras; contienen alguna de ellas."
+    semantic = _semantic(db, scope, a.query) if embeddings.enabled() else []
+
+    # Fusion por rangos (RRF): las puntuaciones de texto y de vector no son comparables, sus posiciones si.
+    # Un fragmento que aparece en ambas listas sube; uno solo semantico conserva su marca de aproximado.
+    fused: dict[int, dict] = {}
+    for candidates in (lexical, semantic):
+        for position, hit in enumerate(candidates, start=1):
+            entry = fused.setdefault(hit["_id"], hit)
+            entry["fusion"] = entry.get("fusion", 0.0) + 1 / (RRF_K + position)
+    hits = sorted(fused.values(), key=lambda h: h["fusion"], reverse=True)
+    if embeddings.rerank_enabled():
         reranked = embeddings.rerank_hits(a.query, hits)
         if reranked is not None:
             hits = reranked
     hits = hits[:8]
     for hit in hits:
+        hit["fusion"] = round(hit.pop("fusion"), 4)
         hit.pop("_text", None)
+        hit.pop("_id", None)
+    if any(h["match"] == "semantica" for h in hits):
+        extra = ("Las coincidencias marcadas como semantica son aproximadas por significado y pueden no responder la pregunta: "
+                 "comprueba que el fragmento realmente lo respalde antes de usarlas.")
+        note = f"{note} {extra}" if note else extra
     result: dict = {"hits": hits, "sources": [{"type": "document", "id": h["document_id"], "page": h["page"]} for h in hits]}
     if any(h["validation"].startswith("PENDIENTE") for h in hits):
         extra = "Hay resultados de documentos PENDIENTES DE VALIDACION: indicalo en la respuesta."
@@ -324,13 +331,14 @@ def _semantic(db: Session, scope, q: str) -> list[dict]:
     except Exception:
         return []
     distance = DocumentChunk.embedding.cosine_distance(vector)
-    rows = db.execute(select(Document, DocumentChunk.page, DocumentChunk.text, (1 - distance).label("sim"))
+    rows = db.execute(select(Document, DocumentChunk.id, DocumentChunk.page, DocumentChunk.section, DocumentChunk.text,
+                             (1 - distance).label("sim"))
                       .join(DocumentChunk, DocumentChunk.document_id == Document.id)
                       .where(scope, DocumentChunk.embedding.is_not(None), (1 - distance) >= settings.semantic_min_similarity)
-                      .order_by(distance).limit(6)).all()
+                      .order_by(distance).limit(CANDIDATES)).all()
     names = _case_names(db, {d.case_id for d, *_ in rows})
-    return [{**_label(d, names), "page": p, "snippet": t[:300], "score": round(float(s), 3), "match": "semantica",
-             "similarity": round(float(s), 2), "_text": t} for d, p, t, s in rows]
+    return [{**_label(d, names), "page": p, "section": sec, "snippet": t[:300], "match": "semantica",
+             "similarity": round(float(s), 2), "_id": cid, "_text": t} for d, cid, p, sec, t, s in rows]
 
 
 def _overview(db: Session, user: User, a: CaseArgs) -> dict:

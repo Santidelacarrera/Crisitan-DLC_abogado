@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import re
 from collections import Counter
 
 from datetime import timedelta
@@ -165,9 +166,47 @@ def split_chunks(text: str, size: int = CHUNK_CHARS) -> list[str]:
     return pieces
 
 
+# Encabezados habituales de escritos y resoluciones chilenas; una linea corta en mayusculas tambien cuenta.
+_HEADING = re.compile(
+    r"^(?:en\s+lo\s+principal|(?:primer|segundo|tercer|cuarto|quinto)\s+otros[ií]|otros[ií]|vistos?|considerando|"
+    r"se\s+resuelve|resuelvo|por\s+tanto|cl[aá]usula\s+\w+|(?:primero|segundo|tercero|cuarto|quinto|sexto|s[eé]ptimo|"
+    r"octavo|noveno|d[eé]cimo)\s*[:.]|anexo\s+\w+|[IVXL]{1,5}\.\s+\S|\d{1,2}\.\s+[A-ZÁÉÍÓÚÑ])", re.IGNORECASE)
+
+
+def _heading(line: str) -> str | None:
+    line = line.strip()
+    if not 3 <= len(line) <= 90:
+        return None
+    letters = [c for c in line if c.isalpha()]
+    if _HEADING.match(line) or (len(letters) >= 4 and all(c.isupper() for c in letters)):
+        return line.rstrip(":.").strip()
+    return None
+
+
+def section_chunks(pages: list[str]) -> list[tuple[int, str, str | None]]:
+    """(pagina, fragmento, seccion). Un fragmento no cruza un encabezado, asi su cita dice en que parte del escrito esta;
+    la seccion sigue vigente en las paginas siguientes hasta el proximo encabezado."""
+    out: list[tuple[int, str, str | None]] = []
+    section: str | None = None
+    for number, text in enumerate(pages, start=1):
+        block: list[str] = []
+
+        def flush() -> None:
+            out.extend((number, piece, section) for piece in split_chunks("\n".join(block)))
+            block.clear()
+
+        for line in text.splitlines():
+            if (title := _heading(line)) is not None:
+                flush()
+                section = title
+            block.append(line)
+        flush()
+    return out
+
+
 def _store_chunks(db: Session, doc: Document, pages: list[str]) -> None:
-    chunks = [DocumentChunk(organization_id=doc.organization_id, document_id=doc.id, page=number, text=piece)
-              for number, text in enumerate(pages, start=1) for piece in split_chunks(text)]
+    chunks = [DocumentChunk(organization_id=doc.organization_id, document_id=doc.id, page=number, text=piece, section=section)
+              for number, piece, section in section_chunks(pages)]
     if embeddings.enabled() and chunks:
         try:
             for chunk, vector in zip(chunks, embeddings.embed([c.text for c in chunks])):

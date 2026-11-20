@@ -60,6 +60,7 @@ class DocumentChunk(Base):
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
     page: Mapped[int]
     text: Mapped[str] = mapped_column(Text)
+    section: Mapped[str | None] = mapped_column(String(90))
     tsv: Mapped[str] = mapped_column(
         TSVECTOR, Computed("to_tsvector('spanish', text)", persisted=True)
     )

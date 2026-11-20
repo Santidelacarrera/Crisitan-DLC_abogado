@@ -17,7 +17,7 @@ from app.core.config import settings
 from app.core.db import system_session
 from app.main import app
 from app.modules.documents import embeddings
-from app.modules.documents.models import DocumentChunk
+from app.modules.documents.models import Document, DocumentChunk
 from app.modules.documents.service import embed_pending
 from evals.corpus import CASES, DOCUMENTS
 from evals.questions import RETRIEVAL, RETRIEVAL_HARD, RETRIEVAL_NO_EVIDENCE
@@ -143,8 +143,9 @@ def test_worker_backfills_vectors_for_documents_processed_before_enabling(lawyer
 
 def test_assistant_marks_semantic_matches_as_approximate(lawyer, fake_embeddings):
     case_id = new_case(lawyer)
-    approve(lawyer, case_id, "Escrito sobre el inmueble ubicado en la comuna de Providencia.")
-    reply = lawyer.post("/api/v1/assistant/chat", json={"message": "busca inmueble criptomonedas"}).json()
+    # "del" es palabra vacia para la busqueda textual pero cuenta para el embebedor de prueba: el resultado es solo semantico.
+    approve(lawyer, case_id, "Escrito del inmueble ubicado en la comuna de Providencia.")
+    reply = lawyer.post("/api/v1/assistant/chat", json={"message": "busca del criptomonedas"}).json()
     assert "aproximado por significado" in reply["answer"]
 
 
@@ -269,3 +270,33 @@ def test_assistant_search_is_reranked_and_hides_internal_text(lawyer, fake_embed
         result = run_tool(db, user, "search_documents", {"query": "restituir inmueble rentas"})
     assert result["hits"][0]["document_id"] == strong and "relevance" in result["hits"][0]
     assert all("_text" not in h for h in result["hits"])
+
+
+@pytest.mark.skipif(not REAL, reason="Define EMBEDDINGS_TESTS=1 (descarga ~1 GB la primera vez)")
+def test_real_model_quality_of_the_assistant_search(client, monkeypatch, capsys):
+    """La busqueda que usa el asistente (fusion por rangos), medida igual que la de la API."""
+    from app.core.db import system_session as session
+    from app.modules.assistant.tools import run_tool
+    from app.modules.identity.models import User
+
+    monkeypatch.setattr(settings, "embeddings_enabled", True)
+    monkeypatch.setattr(settings, "embeddings_cache_dir", MODELS)
+    _measure_corpus(client)
+    with session() as db:
+        user = db.query(User).first()
+        docs = {d.filename.removesuffix(".pdf"): d.id for d in db.query(Document)}
+
+        def ranks(questions):
+            out = []
+            for query, acceptable in questions:
+                hits = run_tool(db, user, "search_documents", {"query": query})["hits"]
+                ids = list(dict.fromkeys(h["document_id"] for h in hits))
+                out.append(next((i for i, d in enumerate(ids, 1) if d in {docs[k] for k in acceptable}), None))
+            return out
+
+        main, hard = ranks(RETRIEVAL), ranks(RETRIEVAL_HARD)
+        noise = {q: len(run_tool(db, user, "search_documents", {"query": q})["hits"]) for q in RETRIEVAL_NO_EVIDENCE}
+    with capsys.disabled():
+        print(f"\n[asistente] principal top-1 {main.count(1)}/{len(main)}, top-3 {sum(1 for r in main if r and r <= 3)}/{len(main)}; "
+              f"parafrasis top-1 {hard.count(1)}/{len(hard)}, top-3 {sum(1 for r in hard if r and r <= 3)}/{len(hard)}; sin evidencia {noise}")
+    assert sum(1 for r in main if r and r <= 3) / len(main) >= 0.9
