@@ -70,6 +70,11 @@ class NumbersArgs(BaseModel):
     contains: str | None = Field(default=None, max_length=60, description="Solo cifras cuyo contexto contenga esta palabra")
 
 
+class StructuredArgs(BaseModel):
+    document_ids: list[int] = Field(min_length=1, max_length=5)
+    fields: list[str] = Field(default_factory=list, max_length=20, description="Solo estos campos extraidos (vacio: todos)")
+
+
 class CalcArgs(BaseModel):
     expression: str = Field(min_length=1, max_length=200, description="Ej: (1250000 + 340000) * 0.19")
 
@@ -253,6 +258,30 @@ def _numbers(db: Session, user: User, a: NumbersArgs) -> dict:
             "note": "Cada cifra trae pagina y contexto: citalas tal cual y usa calculate para sumar o comparar."}
 
 
+def _structured(db: Session, user: User, a: StructuredArgs) -> dict:
+    """Vista estructurada de varios documentos para comparar o tabular: campos extraidos con su estado de validacion y
+    cifras/fechas con pagina. No hace extraccion nueva: lo extraido por IA sigue siendo propuesta hasta que el abogado lo confirma."""
+    wanted = set(a.fields)
+    out, sources = [], []
+    for document_id in dict.fromkeys(a.document_ids):
+        doc = documents_api._get_document(db, user, document_id)
+        pages: dict[int, str] = {}
+        for page, chunk in db.execute(select(DocumentChunk.page, DocumentChunk.text).where(DocumentChunk.document_id == doc.id)
+                                      .order_by(DocumentChunk.page, DocumentChunk.id)):
+            pages[page] = (pages.get(page, "") + "\n" + chunk).strip()
+        fields = [{"field": e.field, "value": e.value, "page": e.page, "method": e.method,
+                   "status": "confirmado" if e.status == "confirmed" else f"propuesta ({e.status})"}
+                  for e in db.scalars(select(DocumentExtraction).where(DocumentExtraction.document_id == doc.id))
+                  if not wanted or e.field in wanted]
+        numbers = analysis.extract_numbers(pages, limit=40)
+        out.append({**_label(doc, _case_names(db, {doc.case_id})), "fields": fields,
+                    "figures": [{k: f[k] for k in ("page", "text", "kind", "context")} for f in numbers["figures"]],
+                    "dates": numbers["dates"], "figures_truncated": numbers["truncated"]})
+        sources.append({"type": "document", "id": doc.id})
+    return {"documents": out, "sources": sources,
+            "note": "Los campos con estado 'propuesta' no estan confirmados por el abogado: dilo si los usas."}
+
+
 def _calculate(db: Session, user: User, a: CalcArgs) -> dict:
     try:
         value = analysis.calculate(a.expression)
@@ -396,6 +425,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("list_documents", "Lista documentos (aprobados y pendientes de validacion) con nombre, expediente, estado y paginas; filtra por expediente o nombre de archivo. Sin filtro muestra tambien los documentos recien subidos que aun no tienen expediente asignado", "cases:read", ListDocumentsArgs, _list_documents),
     Tool("read_document", "Lee el texto de un documento por paginas (hasta ~6000 caracteres por llamada; si hay mas, indica next_page) y sus campos extraidos. Usala para analizar un documento completo, no solo un fragmento", "cases:read", ReadDocumentArgs, _read_document),
     Tool("extract_numbers", "Extrae TODAS las cifras de un documento (montos, porcentajes, cantidades con unidad) y sus fechas, cada una con pagina y contexto. Usala para preguntas de valores, totales o cantidades", "cases:read", NumbersArgs, _numbers),
+    Tool("extract_structured_data", "Datos estructurados de 1 a 5 documentos a la vez (campos extraidos con su estado, cifras y fechas con pagina). Usala para comparar documentos, armar listados o tablas de datos", "cases:read", StructuredArgs, _structured),
     Tool("calculate", "Calculadora exacta (+ - * / % ** y parentesis). Usala SIEMPRE para sumar, restar, promediar o comparar cifras en vez de calcular de memoria", "cases:read", CalcArgs, _calculate),
     Tool("search_documents", "Busca palabras en el texto de los documentos (aprobados y pendientes de validacion). Puede acotarse con case_id o document_id: HAZLO siempre que la pregunta se refiera a un expediente o documento concreto. Compara palabras, no sinonimos: usa 1 a 3 palabras clave y reintenta con otras si no hay resultados", "cases:read", SearchArgs, _search),
     Tool("recall_previous_work", "Resumenes guardados de conversaciones anteriores del usuario sobre UN expediente (memoria entre sesiones). Usala cuando la pregunta retome trabajo previo ('lo que vimos', 'la vez pasada', 'como quedo'). Son resumenes de IA no confirmados: verifica en los documentos antes de afirmar un dato", "cases:read", CaseArgs, _recall),
