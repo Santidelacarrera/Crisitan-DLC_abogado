@@ -64,7 +64,7 @@ class DocumentChunk(Base):
         TSVECTOR, Computed("to_tsvector('spanish', text)", persisted=True)
     )
     # Solo se llena con EMBEDDINGS_ENABLED; sin el, la busqueda es unicamente textual.
-    embedding: Mapped[list[float] | None] = mapped_column(Vector(384))
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(768))
 
 
 class DocumentVersion(Base):

@@ -1,7 +1,7 @@
 """Embeddings y busqueda hibrida.
 
 La mecanica (almacenamiento, permisos, orden, fallos) se prueba con un embebedor determinista que no descarga nada.
-La calidad real se mide con el modelo local solo si EMBEDDINGS_TESTS=1 (la primera vez descarga ~220 MB a backend/.models):
+La calidad real se mide con el modelo local solo si EMBEDDINGS_TESTS=1 (la primera vez descarga ~1 GB a backend/.models):
     EMBEDDINGS_TESTS=1 pytest tests/test_embeddings.py -s
 """
 import hashlib
@@ -26,12 +26,12 @@ from tests.test_documents import make_pdf, new_case, upload
 
 
 def fake_embed(texts):
-    """Bolsa de palabras en 384 dimensiones: solo capta palabras compartidas, no significado."""
+    """Bolsa de palabras: solo capta palabras compartidas, no significado."""
     vectors = []
     for text in texts:
-        vector = [0.0] * 384
+        vector = [0.0] * embeddings.DIMENSIONS
         for word in re.findall(r"\w{3,}", text.lower()):
-            vector[int(hashlib.md5(word.encode()).hexdigest(), 16) % 384] += 1.0
+            vector[int(hashlib.md5(word.encode()).hexdigest(), 16) % embeddings.DIMENSIONS] += 1.0
         norm = math.sqrt(sum(v * v for v in vector)) or 1.0
         vectors.append([v / norm for v in vector])
     return vectors
@@ -65,7 +65,7 @@ def test_embeddings_are_stored_when_a_document_is_processed(lawyer, fake_embeddi
     upload(lawyer, make_pdf(["Se ordena restituir el inmueble arrendado y pagar las rentas adeudadas."]))
     with system_session() as db:
         chunk = db.query(DocumentChunk).one()
-        assert chunk.embedding is not None and len(chunk.embedding) == 384
+        assert chunk.embedding is not None and len(chunk.embedding) == embeddings.DIMENSIONS
 
 
 def test_search_is_unchanged_when_embeddings_are_disabled(lawyer):
@@ -192,7 +192,7 @@ def _measure_corpus(client):
     return found(RETRIEVAL), found(RETRIEVAL_HARD), {q: search(client, q) for q in RETRIEVAL_NO_EVIDENCE}
 
 
-@pytest.mark.skipif(not REAL, reason="Define EMBEDDINGS_TESTS=1 (descarga ~220 MB la primera vez)")
+@pytest.mark.skipif(not REAL, reason="Define EMBEDDINGS_TESTS=1 (descarga ~1 GB la primera vez)")
 def test_real_model_quality_on_the_evaluation_corpus(client, monkeypatch, capsys):
     monkeypatch.setattr(settings, "embeddings_enabled", True)
     monkeypatch.setattr(settings, "embeddings_cache_dir", MODELS)

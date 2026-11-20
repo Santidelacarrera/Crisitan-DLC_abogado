@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from app.core.config import settings
 
 log = logging.getLogger("orbit.embeddings")
-DIMENSIONS = 384  # paraphrase-multilingual-MiniLM-L12-v2; cambiar de modelo con otra dimension exige una migracion.
+DIMENSIONS = 768  # paraphrase-multilingual-mpnet-base-v2; cambiar de modelo con otra dimension exige una migracion.
 
 _model = None
 _lock = threading.Lock()
