@@ -206,3 +206,31 @@ def test_search_snippets_are_plain_text_with_visible_markers_not_html(lawyer):
     snippet = lawyer.get("/api/v1/search", params={"q": "rentas adeudadas"}).json()[0]["snippet"]
     assert "<b>" not in snippet and "</b>" not in snippet
     assert "\u00abrentas\u00bb" in snippet and "\u00abadeudadas\u00bb" in snippet
+
+
+def test_chunks_carry_the_section_of_the_writ_and_never_cross_a_heading():
+    from app.modules.documents.service import section_chunks
+
+    pages = ["Santiago, 3 de marzo de 2025\nEN LO PRINCIPAL: demanda de cobro.\nSe adeudan $ 5.000.000.\n"
+             "PRIMER OTROSI: acompana documentos.\nSe acompana pagare.",
+             "Continua el detalle de los documentos acompanados.\nPOR TANTO,\nruego a US. acoger la demanda."]
+    chunks = section_chunks(pages)
+    assert [(page, section) for page, _, section in chunks] == [
+        (1, None), (1, "EN LO PRINCIPAL: demanda de cobro"), (1, "PRIMER OTROSI: acompana documentos"),
+        (2, "PRIMER OTROSI: acompana documentos"), (2, "POR TANTO,")]
+    assert " ".join(t for _, t, _ in chunks).split() == " ".join(pages).split()
+
+
+def test_search_hits_include_the_section(client):
+    from app.core.db import system_session
+    from app.modules.assistant.tools import run_tool
+    from app.modules.identity.models import User
+
+    bootstrap(client)
+    login(client)
+    case_id = new_case(client)
+    doc_id = upload(client, make_pdf(["EN LO PRINCIPAL: demanda.\nPRIMER OTROSI: acompana pagare vencido."])).json()["id"]
+    client.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
+    with system_session() as db:
+        hits = run_tool(db, db.query(User).first(), "search_documents", {"query": "pagare vencido"})["hits"]
+    assert hits[0]["section"] == "PRIMER OTROSI: acompana pagare vencido"
