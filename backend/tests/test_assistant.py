@@ -514,3 +514,74 @@ def test_find_cases_lists_the_documents_of_few_candidates_so_the_model_can_pick_
     (found,) = run_tools(lawyer, use_llm, [("find_cases", {"query": "red de sensores"})])
     case = next(c for c in found["cases"] if c["case_id"] == sensors)
     assert [d["document_id"] for d in case["document_list"]] == [d1] and case["document_list"][0]["filename"] == "sensores.pdf"
+
+
+def _summarizer(summary, seen=None):
+    def script(call, body):
+        if seen is not None:
+            seen.append(body)
+        return {"stop_reason": "end_turn", "content": [{"type": "text", "text": summary}]}
+
+    client, _ = _llm_with(script)
+    return client
+
+
+HISTORY = [{"role": "user", "content": "valor del contrato de sensores, RUT 12.345.678-5"},
+           {"role": "assistant", "content": "El valor es $12.500.000 (sensores.pdf, pagina 1)."}]
+
+
+def test_episodes_are_summarized_pseudonymized_consolidated_and_private(lawyer, use_llm):
+    import json
+
+    sensors, other, *_ = _two_cases_with_docs(lawyer)
+    seen: list[dict] = []
+    use_llm(_summarizer("- Se reviso el valor del contrato: $12.500.000 (sensores.pdf, p. 1), cliente [RUT_1].", seen))
+    first = lawyer.post("/api/v1/assistant/episodes", json={"case_id": sensors, "history": HISTORY})
+    assert first.status_code == 201 and first.json()["method"] == "llm" and "12.345.678-5" in first.json()["summary"]
+    assert "12.345.678-5" not in json.dumps(seen)
+
+    use_llm(_summarizer("- Valor $12.500.000 y garantia de 24 meses.", seen))
+    second = lawyer.post("/api/v1/assistant/episodes", json={"case_id": sensors, "history": HISTORY}).json()
+    assert second["id"] == first.json()["id"] and "Resumen previo" in seen[-1]["messages"][0]["content"]
+    assert [e["id"] for e in lawyer.get("/api/v1/assistant/episodes", params={"case_id": sensors}).json()] == [second["id"]]
+    assert lawyer.get("/api/v1/assistant/episodes", params={"case_id": other}).json() == []
+
+    lawyer.post("/api/v1/users", json={"email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
+    sec = TestClient(app)
+    login(sec, "s@a.cl")
+    assert sec.get("/api/v1/assistant/episodes", params={"case_id": sensors}).json() == []
+    assert sec.delete(f"/api/v1/assistant/episodes/{second['id']}").status_code == 404
+    assert lawyer.delete(f"/api/v1/assistant/episodes/{second['id']}").status_code == 204
+    assert lawyer.get("/api/v1/assistant/episodes", params={"case_id": sensors}).json() == []
+
+
+def test_without_llm_the_episode_keeps_the_conversation_verbatim_and_restricted_cases_are_enforced(lawyer):
+    restricted = new_case(lawyer, is_restricted=True)
+    saved = lawyer.post("/api/v1/assistant/episodes", json={"case_id": restricted, "history": HISTORY}).json()
+    assert saved["method"] == "extractivo" and "- Pregunta: valor del contrato de sensores" in saved["summary"]
+
+    lawyer.post("/api/v1/users", json={"email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
+    sec = TestClient(app)
+    login(sec, "s@a.cl")
+    assert sec.post("/api/v1/assistant/episodes", json={"case_id": restricted, "history": HISTORY}).status_code == 404
+    assert sec.get("/api/v1/assistant/episodes", params={"case_id": restricted}).status_code == 404
+
+
+def test_recall_tool_returns_own_episodes_with_notice_and_purge_honours_retention(lawyer, use_llm, monkeypatch):
+    from datetime import timedelta
+
+    from app.core.config import settings
+    from app.core.db import system_session, utcnow
+    from app.modules.assistant import memory
+    from app.modules.assistant.models import AssistantEpisode
+
+    sensors, *_ = _two_cases_with_docs(lawyer)
+    lawyer.post("/api/v1/assistant/episodes", json={"case_id": sensors, "history": HISTORY})
+    (recalled,) = run_tools(lawyer, use_llm, [("recall_previous_work", {"case_id": sensors})])
+    assert len(recalled["episodes"]) == 1 and "no es informacion confirmada" in recalled["notice"]
+
+    monkeypatch.setattr(settings, "assistant_episode_retention_days", 30)
+    with system_session() as db:
+        db.query(AssistantEpisode).update({"updated_at": utcnow() - timedelta(days=31)})
+        db.commit()
+        assert memory.purge_expired(db) == 1

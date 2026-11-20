@@ -4,6 +4,7 @@ import time
 from app.core.config import settings
 from app.core.db import system_session
 from app.core.mail import get_mailer
+from app.modules.assistant import memory
 from app.modules.calendar.service import generate_reminders, send_email_digests
 from app.modules.documents.service import embed_pending, process_queue, recover_pending
 
@@ -26,6 +27,10 @@ def housekeeping() -> None:
     filled = embed_pending()
     if filled:
         log.info("embeddings_filled=%d", filled)
+    with system_session() as db:
+        purged = memory.purge_expired(db)
+    if purged:
+        log.info("assistant_episodes_purged=%d", purged)
     recovered = recover_pending()
     if recovered:
         log.info("documents_reprocessed=%d", recovered)
