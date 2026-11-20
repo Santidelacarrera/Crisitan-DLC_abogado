@@ -120,3 +120,13 @@ def verify_answer(answer: str, evidence: list[str]) -> list[dict]:
         if _norm(quote) not in norm_haystack:
             flagged.append({"kind": "quote", "text": quote.strip()[:120]})
     return flagged
+
+
+_DIGIT_GROUP_SPACE = re.compile(r"(?<=\d)[\u00a0\u202f\u2009\u2007](?=\d{3}(?!\d))")
+_ODD_SPACE = re.compile(r"[\u00a0\u202f\u2009\u2007]")
+
+
+def normalize_spaces(text: str) -> str:
+    """Los modelos separan miles con espacios Unicode ('260 416,67'): se lleva al formato chileno ('260.416,67') para que
+    la cifra se lea bien y el verificador la reconozca; el resto de esos espacios pasa a ser un espacio normal."""
+    return _ODD_SPACE.sub(" ", _DIGIT_GROUP_SPACE.sub(".", text))

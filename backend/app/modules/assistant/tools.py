@@ -168,6 +168,13 @@ def _find_cases(db: Session, user: User, a: FindCasesArgs) -> dict:
                          "materia": r.materia, "rol": r.rol, "rit": r.rit, "ruc": r.ruc, "admin_state": r.admin_state,
                          "documents": doc_counts.get(r.id, 0)} for r in rows],
               "sources": [{"type": "case", "id": r.id} for r in rows]}
+    if 0 < len(rows) <= 3:
+        # Con pocos candidatos, el modelo ve los documentos de cada uno y elige por nombre ("version 2", "anexo")
+        # en vez de adivinar ids o leer el primero.
+        for item in result["cases"]:
+            docs = db.scalars(select(Document).where(documents_api._visible(user), _in_case(item["case_id"]))
+                              .order_by(Document.id).limit(15)).all()
+            item["document_list"] = [{"document_id": d.id, "filename": d.filename, "validation": _validation(d)} for d in docs]
     unassigned = _unassigned_matches(db, user, words)
     if unassigned:
         result["unassigned_documents"] = unassigned
