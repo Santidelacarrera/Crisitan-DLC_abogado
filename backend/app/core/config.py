@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     llm_extraction_max_windows: int = 1
     llm_pseudonymize_pii: bool = True
     embeddings_enabled: bool = False
-    embeddings_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    embeddings_model: str = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
     embeddings_cache_dir: str | None = None
     semantic_min_similarity: float = 0.38
     reranker_enabled: bool = False
