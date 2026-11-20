@@ -69,6 +69,9 @@ Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una
 | `EMBEDDINGS_MODEL` | No | Modelo de fastembed (por defecto `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, 384 dimensiones). Otro modelo con distinta dimension exige cambiar la columna `document_chunks.embedding` con una migracion y recalcular todo. |
 | `EMBEDDINGS_CACHE_DIR` | No | Carpeta del modelo descargado (montar un volumen para no descargarlo en cada despliegue). |
 | `SEMANTIC_MIN_SIMILARITY` | No | Similitud coseno minima para mostrar un resultado semantico (0,38; calibrada con el corpus de evaluacion, revisar con documentos reales). |
+| `RERANKER_ENABLED` | No | Reordena los candidatos de busqueda (texto y semantica) con un cross-encoder local (false). Requiere `pip install '.[embeddings]'`; descarga ~1,1 GB la primera vez y usa CPU en cada busqueda. Ver `docs/AI_RAG.md` antes de activarlo. |
+| `RERANKER_MODEL` | No | Modelo de reranking de fastembed (`jinaai/jina-reranker-v2-base-multilingual`). |
+| `RERANKER_MIN_SCORE` | No | Relevancia minima para conservar un resultado (vacio: no filtra). Sin calibrar con documentos reales: en el corpus ficticio ningun umbral separa bien parafrasis correctas de resultados ajenos. |
 | `STORAGE_DIR` | No | Carpeta de archivos cifrados (por defecto `storage`). Montar un volumen persistente y respaldarlo. |
 | `MAX_UPLOAD_BYTES` | No | Tamano maximo de carga (25 MB). |
 | `COOKIE_SECURE` | No | `true` en produccion (por defecto `true`). |

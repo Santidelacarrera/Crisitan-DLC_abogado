@@ -40,3 +40,42 @@ def warm_up() -> None:
             log.exception("embeddings_model_failed")
 
     threading.Thread(target=run, daemon=True).start()
+
+
+_reranker = None
+
+
+def rerank_enabled() -> bool:
+    return settings.reranker_enabled
+
+
+def _load_reranker():
+    global _reranker
+    with _lock:
+        if _reranker is None:
+            from fastembed.rerank.cross_encoder import TextCrossEncoder
+
+            _reranker = TextCrossEncoder(settings.reranker_model, cache_dir=settings.embeddings_cache_dir or None)
+    return _reranker
+
+
+def rerank_scores(query: str, texts: Sequence[str]) -> list[float]:
+    """Relevancia pregunta-fragmento con un cross-encoder local: lee ambos textos juntos, a diferencia del vector."""
+    return [float(s) for s in _load_reranker().rerank(query, list(texts))]
+
+
+def rerank_hits(query: str, hits: list[dict], text_key: str = "_text") -> list[dict] | None:
+    """Reordena candidatos (textuales y semanticos) por relevancia; con RERANKER_MIN_SCORE descarta los que no lo superan.
+    Devuelve None si el modelo falla: quien llama conserva su orden original."""
+    if not hits:
+        return hits
+    try:
+        scores = rerank_scores(query, [h[text_key] for h in hits])
+    except Exception:
+        log.exception("reranker_failed")
+        return None
+    for hit, score in zip(hits, scores):
+        hit["relevance"] = round(score, 3)
+    floor = settings.reranker_min_score
+    kept = hits if floor is None else [h for h in hits if h["relevance"] >= floor]
+    return sorted(kept, key=lambda h: h["relevance"], reverse=True)

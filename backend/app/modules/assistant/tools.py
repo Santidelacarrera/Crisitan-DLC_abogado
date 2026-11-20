@@ -261,30 +261,44 @@ def _search(db: Session, user: User, a: SearchArgs) -> dict:
     if a.document_id is not None:
         scope = scope & (Document.id == a.document_id)
 
+    rerank = embeddings.rerank_enabled()
+
     def text_hits(q: str) -> list[dict]:
         tsquery = func.websearch_to_tsquery("spanish", q)
         rank = func.ts_rank(DocumentChunk.tsv, tsquery)
         headline = func.ts_headline("spanish", DocumentChunk.text, tsquery,
                                     text("'MaxFragments=2, MaxWords=60, MinWords=15, StartSel=«, StopSel=»'"))
-        rows = db.execute(select(Document, DocumentChunk.page, headline, rank).join(DocumentChunk, DocumentChunk.document_id == Document.id)
-                          .where(scope, DocumentChunk.tsv.op("@@")(tsquery)).order_by(rank.desc()).limit(8)).all()
+        rows = db.execute(select(Document, DocumentChunk.page, headline, rank, DocumentChunk.text)
+                          .join(DocumentChunk, DocumentChunk.document_id == Document.id)
+                          .where(scope, DocumentChunk.tsv.op("@@")(tsquery)).order_by(rank.desc()).limit(20 if rerank else 8)).all()
         names = _case_names(db, {d.case_id for d, *_ in rows})
-        return [{**_label(d, names), "page": p, "snippet": s, "score": round(float(r), 3), "match": "texto"} for d, p, s, r in rows]
+        return [{**_label(d, names), "page": p, "snippet": s, "score": round(float(r), 3), "match": "texto", "_text": t}
+                for d, p, s, r, t in rows]
 
     hits = text_hits(a.query)
     note = None
-    if embeddings.enabled() and len(hits) < 5:
+    if embeddings.enabled() and (rerank or len(hits) < 5):
         seen = {h["document_id"] for h in hits}
-        extras = [h for h in _semantic(db, scope, a.query) if h["document_id"] not in seen][:3]
+        extras = [h for h in _semantic(db, scope, a.query) if h["document_id"] not in seen][:6 if rerank else 3]
         if extras:
             hits += extras
             note = ("Las coincidencias marcadas como semantica son aproximadas por significado y pueden no responder la pregunta: "
                     "comprueba que el fragmento realmente lo respalde antes de usarlas.")
-    if not hits:
+    if not hits or rerank:
         words = [w for w in _words(a.query) if len(w) >= 4]
         if len(words) > 1:
-            hits = text_hits(" or ".join(words))
-            note = "Coincidencias parciales: ningun documento contiene todas las palabras; contienen alguna de ellas."
+            partial = [h for h in text_hits(" or ".join(words)) if (h["document_id"], h["page"]) not in {(x["document_id"], x["page"]) for x in hits}]
+            if partial and not hits:
+                note = "Coincidencias parciales: ningun documento contiene todas las palabras; contienen alguna de ellas."
+            hits += partial
+    if rerank:
+        # El reranker juzga cada candidato contra la pregunta completa: reemplaza el orden por palabras y descarta lo irrelevante.
+        reranked = embeddings.rerank_hits(a.query, hits)
+        if reranked is not None:
+            hits = reranked
+    hits = hits[:8]
+    for hit in hits:
+        hit.pop("_text", None)
     result: dict = {"hits": hits, "sources": [{"type": "document", "id": h["document_id"], "page": h["page"]} for h in hits]}
     if any(h["validation"].startswith("PENDIENTE") for h in hits):
         extra = "Hay resultados de documentos PENDIENTES DE VALIDACION: indicalo en la respuesta."
@@ -309,7 +323,7 @@ def _semantic(db: Session, scope, q: str) -> list[dict]:
                       .order_by(distance).limit(6)).all()
     names = _case_names(db, {d.case_id for d, *_ in rows})
     return [{**_label(d, names), "page": p, "snippet": t[:300], "score": round(float(s), 3), "match": "semantica",
-             "similarity": round(float(s), 2)} for d, p, t, s in rows]
+             "similarity": round(float(s), 2), "_text": t} for d, p, t, s in rows]
 
 
 def _overview(db: Session, user: User, a: CaseArgs) -> dict:
@@ -378,3 +392,19 @@ def run_tool(db: Session, user: User, name: str, raw_args: dict) -> dict:
     if tool is None or tool.permission not in user.permission_codes:
         raise ToolDenied(name)
     return tool.run(db, user, tool.args.model_validate(raw_args))
+
+
+def describe_focus(db: Session, user: User, case_ids: list[int], document_ids: list[int]) -> str | None:
+    """Memoria de trabajo entre turnos: los expedientes y documentos de la respuesta anterior, releidos con los permisos
+    actuales del usuario. El navegador solo envia ids; nombres y estado los pone el servidor, asi no se inyecta texto."""
+    cases = db.scalars(select(LegalCase).where(cases_api.visible_cases(user), LegalCase.id.in_(case_ids))).all() if case_ids else []
+    docs = db.scalars(select(Document).where(documents_api._visible(user), Document.id.in_(document_ids))).all() if document_ids else []
+    if not cases and not docs:
+        return None
+    names = _case_names(db, {d.case_id for d in docs})
+    parts = [f"expediente {c.name} (case_id={c.id})" for c in cases]
+    parts += [f"documento {d.filename} (document_id={d.id}, expediente: {names.get(d.case_id, 'sin asignar')}, {_validation(d)})"
+              for d in docs]
+    return ("MEMORIA DE LA CONVERSACION (verificada por el sistema): en el turno anterior se trabajo con " + "; ".join(parts) +
+            ". Si la pregunta usa referencias como 'ese documento', 'el contrato' o 'y cuanto...', se refiere a estos: usa sus ids "
+            "directamente. Si la pregunta es sobre otro tema, ignora esta memoria.")

@@ -19,6 +19,23 @@ No existe un umbral que separe limpiamente lo correcto de lo incorrecto con un m
 arriendo, mas que una parafrasis correcta (0,39). Por eso lo semantico se presenta como sugerencia y no reemplaza a la busqueda textual. Con el LLM encima (que reformula y juzga si el
 fragmento responde) la medicion anterior fue 3 de 4. Un modelo mayor (por ejemplo mpnet, 1 GB, o e5-large, 2,2 GB) probablemente separa mejor; no se probo.
 
+### Reranking (opcional, `RERANKER_ENABLED`)
+
+Un cross-encoder local (`jinaai/jina-reranker-v2-base-multilingual`, via fastembed; el texto no sale del servidor) lee la pregunta junto a cada candidato
+(textuales, semanticos y, en el asistente, los de coincidencia parcial) y los reordena; cada resultado trae `relevance`. Si el modelo falla se conserva el orden original.
+Medido sobre el corpus de evaluacion (`RERANKER_TESTS=1 pytest tests/test_embeddings.py -s -k reranker`):
+
+| Medida | Texto + semantica | + reranker |
+|---|---|---|
+| Vocabulario del documento (12), top-1 / top-3 | 12 / 12 | 12 / 12 |
+| Parafrasis (4) | 2 de 4 | 2 de 4 |
+| Relevancia de respuestas correctas, conjunto principal | - | de -0,38 a 2,0 |
+| Relevancia de parafrasis correctas / de un resultado ajeno sin evidencia | - | -1,9 a -2,0 / -1,65 |
+
+Lectura: en este corpus el reranker **no mejora** las cifras (la busqueda textual ya acierta todo lo facil) y **no permite un umbral**: una parafrasis correcta puntua mas bajo que un resultado
+ajeno. Por eso viene desactivado y sin umbral (`RERANKER_MIN_SCORE` vacio). Donde podria ayudar es con muchos documentos parecidos, que este corpus no tiene: activarlo solo tras medirlo con
+documentos reales. Se probo con 0 como umbral y descarto dos respuestas correctas de doce.
+
 ### Antes de este modo (solo texto)
 
 Busqueda de texto completo de PostgreSQL (`to_tsvector('spanish')`, indice GIN) sobre fragmentos de hasta 1200 caracteres con su pagina, cortados en parrafo, oracion o espacio (antes se cortaban a mitad de palabra; los documentos ya procesados conservan sus fragmentos hasta reprocesarlos).
@@ -53,6 +70,11 @@ Sin `EMBEDDINGS_ENABLED` no hay busqueda semantica: es la configuracion por defe
 - **Seudonimizacion** (`LLM_PSEUDONYMIZE_PII`, activa por defecto): RUT, correos y celulares chilenos se reemplazan por marcadores estables (`[RUT_1]`) en la pregunta, el historial y los resultados de herramientas antes de salir al proveedor; los argumentos de herramientas y la respuesta se restituyen en el servidor. Nombres de personas no se ocultan (son el objeto de la consulta). Es una expresion regular: un RUT escrito de forma no estandar puede pasar.
 - **Inyeccion de instrucciones**: si un resultado de herramienta contiene texto con forma de orden a un asistente, se le agrega `security_note` para el modelo, la respuesta trae `injection_suspected: true` y la auditoria lo registra. Misma heuristica que la extraccion (`assistant/guard.py`), ampliada a formulaciones como "actua como", "nuevas instrucciones" o marcadores de rol.
 - **Auditoria** de cada chat con LLM: herramientas, documentos consultados, cifras sin verificar, si hubo autocorreccion, sospecha de inyeccion y cuantos datos se seudonimizaron (sin contenido).
+- **Memoria de trabajo entre turnos** (`focus`): cada respuesta con LLM devuelve los expedientes y documentos que uso; la interfaz los reenvia con la siguiente pregunta y el servidor
+  los relee **con los permisos actuales** y antepone al mensaje una nota "MEMORIA DE LA CONVERSACION" con nombre, id y estado de validacion. Asi "y cuanto sale cada uno" o "ese contrato"
+  se resuelven sin volver a buscar. El navegador solo envia ids (maximo 5 y 5): un id ajeno o sin permiso se ignora y no se puede inyectar texto por esa via.
+- **Valoracion de respuestas** (`POST /assistant/feedback`, botones Util / Incorrecta con comentario opcional): se guarda por organizacion (RLS) con pregunta, respuesta, modo y fuentes, y se audita.
+  Solo quien tiene `audit:read` lista el conjunto (`GET /assistant/feedback?rating=-1`). Uso previsto: convertir las respuestas marcadas como incorrectas en casos del banco de evaluacion.
 - Si el proveedor falla, se cae al modo por reglas y la respuesta lo indica.
 - La busqueda del asistente exige todas las palabras; si no hay resultados reintenta con cualquiera de ellas y lo marca como *coincidencias parciales* (sinonimos y parafrasis siguen sin resolverse sin embeddings: lo compensa el LLM reformulando).
 

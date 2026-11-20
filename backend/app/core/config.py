@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     embeddings_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     embeddings_cache_dir: str | None = None
     semantic_min_similarity: float = 0.38
+    reranker_enabled: bool = False
+    reranker_model: str = "jinaai/jina-reranker-v2-base-multilingual"
+    reranker_min_score: float | None = None
     stuck_minutes: int = 5
     process_inline: bool = True
     max_processing_attempts: int = 4
@@ -89,11 +92,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def embeddings_dependency_present(self) -> "Settings":
-        if self.embeddings_enabled:
+        if self.embeddings_enabled or self.reranker_enabled:
             try:
                 import fastembed  # noqa: F401
             except ImportError as exc:
-                raise ValueError("EMBEDDINGS_ENABLED requiere instalar: pip install '.[embeddings]'") from exc
+                raise ValueError("EMBEDDINGS_ENABLED / RERANKER_ENABLED requieren instalar: pip install '.[embeddings]'") from exc
         return self
 
     @property

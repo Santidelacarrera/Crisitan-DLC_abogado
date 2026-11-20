@@ -439,3 +439,50 @@ def test_chunks_are_cut_on_word_boundaries_and_keep_all_text():
     assert " ".join(pieces).split() == text.split()
     assert all(p.endswith(".") for p in pieces[:-1])
     assert split_chunks("") == [] and split_chunks("corto") == ["corto"]
+
+
+def test_focus_memory_resolves_references_with_current_permissions(lawyer, use_llm):
+    sensors, other, d1, _ = _two_cases_with_docs(lawyer)
+    restricted = new_case(lawyer, is_restricted=True)
+    seen: list[dict] = []
+    use_llm(_doc_tool_then(lawyer, d1, ["El valor es $12.500.000."], seen))
+    first = ask(lawyer, "valor del contrato de sensores")
+    assert first["focus"] == {"case_ids": [], "document_ids": [d1]}
+
+    seen.clear()
+    r = lawyer.post("/api/v1/assistant/chat", json={"message": "y cuanto sale cada uno", "focus": first["focus"]}).json()
+    prompt = seen[0]["messages"][-1]["content"]
+    assert "MEMORIA DE LA CONVERSACION" in prompt and f"document_id={d1}" in prompt and "sensores.pdf" in prompt
+    assert prompt.endswith("Pregunta: y cuanto sale cada uno") and r["mode"] == "llm"
+
+    lawyer.post("/api/v1/users", json={"email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
+    sec = TestClient(app)
+    login(sec, "s@a.cl")
+    seen.clear()
+    sec.post("/api/v1/assistant/chat", json={"message": "y ese expediente", "focus": {"case_ids": [restricted]}})
+    assert "MEMORIA" not in seen[0]["messages"][-1]["content"]
+    assert lawyer.post("/api/v1/assistant/chat", json={"message": "hola", "focus": {"case_ids": list(range(6))}}).status_code == 422
+
+
+def test_feedback_is_stored_per_organization_audited_and_reviewable_only_by_auditors(lawyer, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "allow_org_signup", True)
+    body = {"rating": -1, "question": "valor del contrato", "answer": "El valor es $3.200.000", "comment": "era otro documento",
+            "mode": "llm", "sources": [{"type": "document", "id": 1}]}
+    assert lawyer.post("/api/v1/assistant/feedback", json=body).status_code == 201
+    assert lawyer.post("/api/v1/assistant/feedback", json={**body, "rating": 5}).status_code == 422
+    listed = lawyer.get("/api/v1/assistant/feedback", params={"rating": -1}).json()
+    assert [f["comment"] for f in listed] == ["era otro documento"]
+    assert any(a["action"] == "assistant.feedback" for a in lawyer.get("/api/v1/audit").json())
+
+    lawyer.post("/api/v1/users", json={"email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
+    sec = TestClient(app)
+    login(sec, "s@a.cl")
+    assert sec.post("/api/v1/assistant/feedback", json={**body, "rating": 1}).status_code == 201
+    assert sec.get("/api/v1/assistant/feedback").status_code == 403
+
+    other = TestClient(app)
+    bootstrap(other, org="Estudio B", email="b@b.cl")
+    login(other, "b@b.cl")
+    assert other.get("/api/v1/assistant/feedback").json() == []

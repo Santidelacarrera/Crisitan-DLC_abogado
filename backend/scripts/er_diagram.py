@@ -5,6 +5,7 @@ Uso (desde backend/, con SECRET_KEY y FILE_KEY definidos): python scripts/er_dia
 from pathlib import Path
 
 from app.core.db import Base
+from app.modules.assistant import models as _assistant  # noqa: F401
 from app.modules.audit import models as _audit  # noqa: F401
 from app.modules.calendar import models as _calendar  # noqa: F401
 from app.modules.cases import models as _cases  # noqa: F401
