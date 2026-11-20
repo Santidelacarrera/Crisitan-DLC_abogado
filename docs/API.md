@@ -11,6 +11,8 @@ ademas del aislamiento por organizacion y, cuando corresponde, por expediente.
 |---|---|---|
 | GET | `/api/health` | Publica |
 | POST | `/api/v1/assistant/chat` | `cases:read` |
+| GET | `/api/v1/assistant/feedback` | `audit:read` |
+| POST | `/api/v1/assistant/feedback` | `cases:read` |
 | GET | `/api/v1/assistant/tools` | `cases:read` |
 | GET | `/api/v1/audit` | `audit:read` |
 | POST | `/api/v1/auth/bootstrap` | Publica |

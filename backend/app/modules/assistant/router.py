@@ -2,12 +2,14 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.modules.assistant import planner
 from app.modules.assistant.llm import LlmClient, LlmError, chat_with_tools, get_llm
-from app.modules.assistant.tools import ToolDenied, available_tools, run_tool
+from app.modules.assistant.models import AssistantFeedback
+from app.modules.assistant.tools import ToolDenied, available_tools, describe_focus, run_tool
 from app.modules.audit import service as audit
 from app.modules.identity.deps import require
 from app.modules.identity.models import User
@@ -20,9 +22,30 @@ class Turn(BaseModel):
     content: str = Field(max_length=4000)
 
 
+class Focus(BaseModel):
+    case_ids: list[int] = Field(default_factory=list, max_length=5)
+    document_ids: list[int] = Field(default_factory=list, max_length=5)
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=2, max_length=1000)
     history: list[Turn] = Field(default_factory=list, max_length=8)
+    focus: Focus | None = None
+
+
+class FeedbackIn(BaseModel):
+    rating: Literal[1, -1]
+    question: str = Field(min_length=1, max_length=1000)
+    answer: str = Field(min_length=1, max_length=20000)
+    comment: str | None = Field(default=None, max_length=1000)
+    mode: Literal["llm", "rules"]
+    sources: list[dict] = Field(default_factory=list, max_length=50)
+
+
+def _focus_of(sources: list[dict]) -> dict:
+    case_ids = [s["id"] for s in sources if s.get("type") == "case"]
+    document_ids = [s["id"] for s in sources if s.get("type") == "document"]
+    return {"case_ids": list(dict.fromkeys(case_ids))[:5], "document_ids": list(dict.fromkeys(document_ids))[:5]}
 
 
 def _answer(tool: str, result: dict) -> str:
@@ -67,14 +90,15 @@ def chat(
     notice = None
     if llm is not None:
         try:
-            result = chat_with_tools(db, user, body.message, llm, [t.model_dump() for t in body.history])
+            focus = describe_focus(db, user, body.focus.case_ids, body.focus.document_ids) if body.focus else None
+            result = chat_with_tools(db, user, body.message, llm, [t.model_dump() for t in body.history], focus)
             audit.record(db, "assistant.llm_chat", org_id=user.organization_id, actor_id=user.id,
                          detail={"tools": result["tools_used"],
                                  "documents": sorted({s["id"] for s in result["sources"] if s.get("type") == "document"}),
                                  "unverified": len(result["unverified"]), "revised": result["revised"],
                                  "injection_suspected": result["injection_suspected"], "pii_masked": result["pii_masked"]})
             db.commit()
-            return {"mode": "llm", "tool": None, **result}
+            return {"mode": "llm", "tool": None, "focus": _focus_of(result["sources"]), **result}
         except LlmError as exc:
             notice = f"llm_unavailable:{exc}"
     chosen = planner.plan(body.message)
@@ -95,3 +119,24 @@ def chat(
     db.commit()
     return {"mode": "rules", "notice": notice, "tool": chosen.tool, "answer": _answer(chosen.tool, result),
             "sources": result["sources"]}
+
+
+@router.post("/feedback", status_code=201)
+def feedback(body: FeedbackIn, user: User = Depends(require("cases:read")), db: Session = Depends(get_db)):
+    row = AssistantFeedback(organization_id=user.organization_id, user_id=user.id, **body.model_dump())
+    db.add(row)
+    db.flush()
+    audit.record(db, "assistant.feedback", org_id=user.organization_id, actor_id=user.id, entity="assistant_feedback",
+                 entity_id=row.id, detail={"rating": body.rating})
+    db.commit()
+    return {"id": row.id}
+
+
+@router.get("/feedback")
+def list_feedback(rating: int | None = None, user: User = Depends(require("audit:read")), db: Session = Depends(get_db)):
+    # Las preguntas y respuestas contienen datos de expedientes: solo quien puede leer la auditoria revisa el conjunto.
+    stmt = select(AssistantFeedback).order_by(AssistantFeedback.id.desc()).limit(200)
+    if rating is not None:
+        stmt = stmt.where(AssistantFeedback.rating == rating)
+    return [{"id": f.id, "rating": f.rating, "question": f.question, "answer": f.answer, "comment": f.comment, "mode": f.mode,
+             "sources": f.sources, "user_id": f.user_id, "created_at": f.created_at} for f in db.scalars(stmt)]

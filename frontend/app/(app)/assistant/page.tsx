@@ -5,8 +5,8 @@ import { api, errorText } from "@/lib/api";
 import { ErrorBox, PageTitle } from "@/components/ui";
 
 type Source = { type: string; id?: number; page?: number };
-type Reply = { answer: string; tool: string | null; mode: "rules" | "llm"; grounded?: boolean; notice?: string | null; sources: Source[]; trace?: { tool: string; args: Record<string, unknown> }[]; unverified?: { kind: "figure" | "quote"; text: string }[]; injection_suspected?: boolean };
-type Turn = { question: string; reply: Reply };
+type Reply = { answer: string; tool: string | null; mode: "rules" | "llm"; grounded?: boolean; notice?: string | null; sources: Source[]; trace?: { tool: string; args: Record<string, unknown> }[]; unverified?: { kind: "figure" | "quote"; text: string }[]; injection_suspected?: boolean; focus?: { case_ids: number[]; document_ids: number[] } };
+type Turn = { question: string; reply: Reply; rated?: 1 | -1 };
 
 const SOURCE_LABEL: Record<string, string> = { document: "Documento", case: "Expediente", event: "Evento", task: "Tarea", case_movement: "Actuacion", judicial_movement: "Actuacion externa" };
 
@@ -35,13 +35,26 @@ export default function AssistantPage() {
         { role: "user", content: t.question },
         { role: "assistant", content: t.reply.answer.slice(0, 4000) },
       ]);
-      const reply = await api<Reply>("/assistant/chat", { method: "POST", json: { message, history } });
+      const focus = turns.at(-1)?.reply.focus;
+      const reply = await api<Reply>("/assistant/chat", { method: "POST", json: { message, history, focus } });
       setTurns([...turns, { question: message, reply }]);
       setMessage("");
     } catch (err) {
       setError(errorText(err) === "not_found" ? "No tienes acceso a ese expediente o no existe." : errorText(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const rate = async (i: number, rating: 1 | -1) => {
+    const t = turns[i];
+    const comment = rating === -1 ? window.prompt("Que estuvo mal? (opcional)") ?? undefined : undefined;
+    try {
+      await api("/assistant/feedback", { method: "POST", json: {
+        rating, comment: comment || undefined, question: t.question, answer: t.reply.answer, mode: t.reply.mode, sources: t.reply.sources } });
+      setTurns(turns.map((x, j) => (j === i ? { ...x, rated: rating } : x)));
+    } catch (err) {
+      setError(errorText(err));
     }
   };
 
@@ -88,6 +101,13 @@ export default function AssistantPage() {
                 </ol>
               </details>
             )}
+            <div className="mt-2 flex items-center gap-2 text-xs text-slate-500">
+              {t.rated ? <span>Gracias: valoracion registrada ({t.rated === 1 ? "util" : "incorrecta"}).</span> : <>
+                <span>Esta respuesta fue:</span>
+                <button type="button" className="underline" onClick={() => rate(i, 1)}>Util</button>
+                <button type="button" className="underline" onClick={() => rate(i, -1)}>Incorrecta</button>
+              </>}
+            </div>
           </div>
         ))}
       </div>

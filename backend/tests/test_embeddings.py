@@ -166,12 +166,10 @@ def test_enabling_embeddings_without_the_dependency_fails_at_startup(monkeypatch
 
 
 REAL = os.environ.get("EMBEDDINGS_TESTS") == "1"
+MODELS = str(Path(__file__).resolve().parents[1] / ".models")
 
 
-@pytest.mark.skipif(not REAL, reason="Define EMBEDDINGS_TESTS=1 (descarga ~220 MB la primera vez)")
-def test_real_model_quality_on_the_evaluation_corpus(client, monkeypatch, capsys):
-    monkeypatch.setattr(settings, "embeddings_enabled", True)
-    monkeypatch.setattr(settings, "embeddings_cache_dir", str(Path(__file__).resolve().parents[1] / ".models"))
+def _measure_corpus(client):
     bootstrap(client)
     login(client)
     client_id = client.post("/api/v1/clients", json={"name": "Cliente ficticio"}).json()["id"]
@@ -188,11 +186,17 @@ def test_real_model_quality_on_the_evaluation_corpus(client, monkeypatch, capsys
         for query, acceptable in questions:
             hits = search(client, query)
             ranks = [i for i, h in enumerate(hits, 1) if h["document_id"] in {docs[k] for k in acceptable}]
-            results.append((query, ranks[0] if ranks else None, [h["match"] for h in hits][:3]))
+            results.append((query, ranks[0] if ranks else None, hits))
         return results
 
-    main, hard = found(RETRIEVAL), found(RETRIEVAL_HARD)
-    no_evidence = {q: search(client, q) for q in RETRIEVAL_NO_EVIDENCE}
+    return found(RETRIEVAL), found(RETRIEVAL_HARD), {q: search(client, q) for q in RETRIEVAL_NO_EVIDENCE}
+
+
+@pytest.mark.skipif(not REAL, reason="Define EMBEDDINGS_TESTS=1 (descarga ~220 MB la primera vez)")
+def test_real_model_quality_on_the_evaluation_corpus(client, monkeypatch, capsys):
+    monkeypatch.setattr(settings, "embeddings_enabled", True)
+    monkeypatch.setattr(settings, "embeddings_cache_dir", MODELS)
+    main, hard, no_evidence = _measure_corpus(client)
     with capsys.disabled():
         print(f"\n[embeddings reales] umbral={settings.semantic_min_similarity}")
         print(f"  vocabulario del documento: top-3 {sum(1 for _, r, _ in main if r and r <= 3)}/{len(main)}")
@@ -203,3 +207,65 @@ def test_real_model_quality_on_the_evaluation_corpus(client, monkeypatch, capsys
     assert sum(1 for _, r, _ in hard if r) >= 2
     for hits in no_evidence.values():
         assert all(h["match"] == "semantica" for h in hits), "sin evidencia nunca debe haber coincidencias textuales"
+
+
+@pytest.mark.skipif(os.environ.get("RERANKER_TESTS") != "1", reason="Define RERANKER_TESTS=1 (descarga ~1,1 GB la primera vez)")
+def test_real_reranker_quality_on_the_evaluation_corpus(client, monkeypatch, capsys):
+    monkeypatch.setattr(settings, "embeddings_enabled", True)
+    monkeypatch.setattr(settings, "reranker_enabled", True)
+    monkeypatch.setattr(settings, "embeddings_cache_dir", MODELS)
+    main, hard, no_evidence = _measure_corpus(client)
+    top1 = sum(1 for _, r, _ in main if r == 1)
+    with capsys.disabled():
+        print(f"\n[reranker real] {settings.reranker_model} umbral={settings.reranker_min_score}")
+        print(f"  vocabulario del documento: top-1 {top1}/{len(main)}, top-3 {sum(1 for _, r, _ in main if r and r <= 3)}/{len(main)}")
+        for q, r, hits in main + hard:
+            print(f"  {q!r}: puesto {r}, relevancias {[h['relevance'] for h in hits][:4]}")
+        print(f"  parafrasis: {sum(1 for _, r, _ in hard if r)}/{len(hard)}")
+        for q, hits in no_evidence.items():
+            print(f"  sin evidencia {q!r}: {len(hits)} resultados " + str([h['relevance'] for h in hits]))
+    assert sum(1 for _, r, _ in main if r and r <= 3) / len(main) >= 0.9
+    assert sum(1 for _, r, _ in hard if r) >= 2
+
+
+def fake_rerank(query, texts):
+    """Cuenta palabras de la pregunta presentes en el fragmento: suficiente para probar el orden y el umbral."""
+    words = set(re.findall(r"\w{4,}", query.lower()))
+    return [float(len(words & set(re.findall(r"\w{4,}", t.lower())))) for t in texts]
+
+
+def test_reranker_reorders_candidates_filters_by_floor_and_survives_failures(lawyer, fake_embeddings, monkeypatch):
+    monkeypatch.setattr(settings, "reranker_enabled", True)
+    monkeypatch.setattr(embeddings, "rerank_scores", fake_rerank)
+    case_id = new_case(lawyer)
+    weak = approve(lawyer, case_id, "Inmueble inmueble inmueble inmueble ubicado en la comuna de Providencia.")
+    strong = approve(lawyer, case_id, "Se ordena restituir el inmueble arrendado y pagar las rentas adeudadas.")
+    hits = search(lawyer, "inmueble restituir rentas")
+    assert [h["document_id"] for h in hits][:2] == [strong, weak] and hits[0]["relevance"] > hits[1]["relevance"]
+    assert all("_text" not in h for h in hits)
+
+    monkeypatch.setattr(settings, "reranker_min_score", 2.0)
+    assert [h["document_id"] for h in search(lawyer, "inmueble restituir rentas")] == [strong]
+
+    def broken(query, texts):
+        raise RuntimeError("modelo no disponible")
+
+    monkeypatch.setattr(embeddings, "rerank_scores", broken)
+    assert {h["document_id"] for h in search(lawyer, "inmueble")} == {weak, strong}
+
+
+def test_assistant_search_is_reranked_and_hides_internal_text(lawyer, fake_embeddings, monkeypatch):
+    from app.core.db import system_session as session
+    from app.modules.assistant.tools import run_tool
+    from app.modules.identity.models import User
+
+    monkeypatch.setattr(settings, "reranker_enabled", True)
+    monkeypatch.setattr(embeddings, "rerank_scores", fake_rerank)
+    case_id = new_case(lawyer)
+    approve(lawyer, case_id, "Inmueble ubicado en la comuna de Providencia.")
+    strong = approve(lawyer, case_id, "Se ordena restituir el inmueble arrendado y pagar las rentas adeudadas.")
+    with session() as db:
+        user = db.query(User).first()
+        result = run_tool(db, user, "search_documents", {"query": "restituir inmueble rentas"})
+    assert result["hits"][0]["document_id"] == strong and "relevance" in result["hits"][0]
+    assert all("_text" not in h for h in result["hits"])

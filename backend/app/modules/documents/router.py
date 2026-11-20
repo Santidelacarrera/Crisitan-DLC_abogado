@@ -325,21 +325,28 @@ def approve_document(document_id: int, body: CaseRef,
 @router.get("/search")
 def search_documents(q: str, limit: int = 10, user: User = Depends(require("cases:read")), db: Session = Depends(get_db)):
     # Solo documentos aprobados y de expedientes visibles: el filtro de permisos va antes del ranking.
+    limit = min(limit, 50)
+    rerank = embeddings.rerank_enabled()
     query = func.websearch_to_tsquery("spanish", q)
     rank = func.ts_rank(DocumentChunk.tsv, query)
-    headline = func.ts_headline("spanish", DocumentChunk.text, query, text("'MaxFragments=1, MaxWords=35, MinWords=10, StartSel=\u00ab, StopSel=\u00bb'"))
+    headline = func.ts_headline("spanish", DocumentChunk.text, query, text("'MaxFragments=1, MaxWords=35, MinWords=10, StartSel=«, StopSel=»'"))
     stmt = (
-        select(DocumentChunk.document_id, DocumentChunk.page, headline, rank)
+        select(DocumentChunk.document_id, DocumentChunk.page, headline, rank, DocumentChunk.text)
         .join(Document, Document.id == DocumentChunk.document_id)
         .where(_visible(user), Document.status == "approved", DocumentChunk.tsv.op("@@")(query))
-        .order_by(rank.desc()).limit(min(limit, 50))
+        .order_by(rank.desc()).limit(limit * 3 if rerank else limit)
     )
-    results = [{"document_id": d, "page": p, "snippet": s, "score": float(r)} for d, p, s, r in db.execute(stmt)]
-    if not embeddings.enabled():
-        return results
+    results = [{"document_id": d, "page": p, "snippet": s, "score": float(r), "_text": t} for d, p, s, r, t in db.execute(stmt)]
+    if embeddings.enabled():
+        for item in results:
+            item["match"] = "texto"
+        results += _semantic_extras(db, user, q, limit, {r["document_id"] for r in results})
+    if rerank:
+        reranked = embeddings.rerank_hits(q, results)
+        results = (results if reranked is None else reranked)[:limit]
     for item in results:
-        item["match"] = "texto"
-    return results + _semantic_extras(db, user, q, limit, {r["document_id"] for r in results})
+        item.pop("_text", None)
+    return results
 
 
 def _semantic_extras(db: Session, user: User, q: str, limit: int, already: set[int]) -> list[dict]:
@@ -362,6 +369,6 @@ def _semantic_extras(db: Session, user: User, q: str, limit: int, already: set[i
         if document_id in already:
             continue
         already.add(document_id)
-        extras.append({"document_id": document_id, "page": page, "snippet": chunk_text[:220],
+        extras.append({"document_id": document_id, "page": page, "snippet": chunk_text[:220], "_text": chunk_text,
                        "score": float(similarity), "match": "semantica", "similarity": round(float(similarity), 2)})
     return extras[:max(0, min(limit, 50))]

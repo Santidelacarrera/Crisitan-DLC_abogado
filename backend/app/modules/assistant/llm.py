@@ -249,11 +249,13 @@ def _run_call(db: Session, user: User, call: ToolCall, sources: list[dict], evid
         return ToolResult(call.id, "Parametros invalidos.", True)
 
 
-def chat_with_tools(db: Session, user: User, message: str, client: LlmClient, history: Sequence[dict] = ()) -> dict:
+def chat_with_tools(db: Session, user: User, message: str, client: LlmClient, history: Sequence[dict] = (),
+                    focus: str | None = None) -> dict:
     tools = [{"name": t.name, "description": t.description, "input_schema": t.args.model_json_schema()}
              for t in available_tools(user)]
     pii = guard.Pseudonymizer(settings.llm_pseudonymize_pii)
-    state = client.start(pii.mask(message), [{**t, "content": pii.mask(t.get("content", ""))} for t in history])
+    prompt = f"{focus}\n\nPregunta: {message}" if focus else message
+    state = client.start(pii.mask(prompt), [{**t, "content": pii.mask(t.get("content", ""))} for t in history])
     sources: list[dict] = []
     used: list[str] = []
     trace: list[dict] = []
