@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     llm_max_tool_rounds: int = 10
     llm_extraction_enabled: bool = False
     llm_extraction_max_chars: int = 6000
+    llm_extraction_max_windows: int = 1
+    llm_pseudonymize_pii: bool = True
     embeddings_enabled: bool = False
     embeddings_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     embeddings_cache_dir: str | None = None

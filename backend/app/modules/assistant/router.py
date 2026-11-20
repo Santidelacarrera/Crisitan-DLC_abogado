@@ -69,7 +69,10 @@ def chat(
         try:
             result = chat_with_tools(db, user, body.message, llm, [t.model_dump() for t in body.history])
             audit.record(db, "assistant.llm_chat", org_id=user.organization_id, actor_id=user.id,
-                         detail={"tools": result["tools_used"]})
+                         detail={"tools": result["tools_used"],
+                                 "documents": sorted({s["id"] for s in result["sources"] if s.get("type") == "document"}),
+                                 "unverified": len(result["unverified"]), "revised": result["revised"],
+                                 "injection_suspected": result["injection_suspected"], "pii_masked": result["pii_masked"]})
             db.commit()
             return {"mode": "llm", "tool": None, **result}
         except LlmError as exc:

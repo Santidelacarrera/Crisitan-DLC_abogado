@@ -187,3 +187,23 @@ def test_verify_is_pure_and_deduplicates():
     twice = [{"field": "parte_demandante", "value": "Luis Rojo", "quote": "El demandante Luis Rojo demanda"}] * 2
     assert len(verify(twice, pages)) == 1
     assert verify([], pages) == [] and llm_extract.ALLOWED_FIELDS
+
+
+def test_more_windows_cover_later_pages_without_exceeding_the_budget(lawyer, llm_on, monkeypatch):
+    calls = []
+    answer_with(monkeypatch, items(), calls)
+    monkeypatch.setattr(settings, "llm_extraction_max_chars", 120)
+    monkeypatch.setattr(settings, "llm_extraction_max_windows", 2)
+    upload(lawyer, make_pdf(["Inicio del documento.", "SEGUNDA PAGINA", "TERCERA " + "x" * 300]))
+    sent = [c["messages"][1]["content"] for c in calls]
+    assert len(sent) == 2 and "SEGUNDA PAGINA" in sent[0] and "[Pagina 3]" in sent[1]
+    assert all(len(s) < 120 + 200 for s in sent)
+
+
+def test_personal_data_is_masked_for_the_model_and_restored_in_proposals(lawyer, llm_on, monkeypatch):
+    calls = []
+    answer_with(monkeypatch, items(("parte_demandante", "Maria Soto [RUT_1]", "Comparece Maria Soto [RUT_1], demandante")), calls)
+    doc_id = upload(lawyer, make_pdf(["Comparece Maria Soto 12.345.678-5, demandante."])).json()["id"]
+    assert "12.345.678-5" not in calls[0]["messages"][1]["content"]
+    proposal = fields(lawyer, doc_id)["parte_demandante"]
+    assert proposal["value"] == "Maria Soto 12.345.678-5"
