@@ -585,3 +585,27 @@ def test_recall_tool_returns_own_episodes_with_notice_and_purge_honours_retentio
         db.query(AssistantEpisode).update({"updated_at": utcnow() - timedelta(days=31)})
         db.commit()
         assert memory.purge_expired(db) == 1
+
+
+def test_structured_data_compares_documents_with_validation_state_and_respects_access(lawyer, use_llm):
+    _, _, d1, d2 = _two_cases_with_docs(lawyer)
+    restricted = new_case(lawyer, is_restricted=True)
+    hidden = upload(lawyer, make_pdf(["Reservado: $ 9.000.000."]), "reservado.pdf").json()["id"]
+    lawyer.post(f"/api/v1/documents/{hidden}/approve", json={"case_id": restricted})
+    (both,) = run_tools(lawyer, use_llm, [("extract_structured_data", {"document_ids": [d1, d2]})])
+    money = {d["filename"]: [f["text"] for f in d["figures"] if f["kind"] == "dinero"] for d in both["documents"]}
+    assert money == {"sensores.pdf": ["$ 12.500.000"], "arriendo.pdf": ["$ 3.200.000"]}
+    assert all(f["page"] == 1 and "context" in f for d in both["documents"] for f in d["figures"])
+
+    lawyer.post("/api/v1/users", json={"email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
+    sec = TestClient(app)
+    login(sec, "s@a.cl")
+    (denied,) = run_tools(sec, use_llm, [("extract_structured_data", {"document_ids": [d1, hidden]})])
+    assert "error" in denied
+
+
+def test_system_prompt_asks_for_separated_source_blocks_and_section_citations():
+    from app.modules.assistant.llm import SYSTEM_PROMPT
+
+    for line in ("Segun los documentos del expediente:", "Segun fuentes publicas externas:", "Analisis:", "seccion"):
+        assert line in SYSTEM_PROMPT
