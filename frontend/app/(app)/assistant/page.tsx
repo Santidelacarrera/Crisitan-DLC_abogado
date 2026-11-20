@@ -5,7 +5,7 @@ import { api, errorText } from "@/lib/api";
 import { ErrorBox, PageTitle } from "@/components/ui";
 
 type Source = { type: string; id?: number; page?: number };
-type Reply = { answer: string; tool: string | null; mode: "rules" | "llm"; grounded?: boolean; notice?: string | null; sources: Source[]; trace?: { tool: string; args: Record<string, unknown> }[]; unverified?: { kind: "figure" | "quote"; text: string }[] };
+type Reply = { answer: string; tool: string | null; mode: "rules" | "llm"; grounded?: boolean; notice?: string | null; sources: Source[]; trace?: { tool: string; args: Record<string, unknown> }[]; unverified?: { kind: "figure" | "quote"; text: string }[]; injection_suspected?: boolean };
 type Turn = { question: string; reply: Reply };
 
 const SOURCE_LABEL: Record<string, string> = { document: "Documento", case: "Expediente", event: "Evento", task: "Tarea", case_movement: "Actuacion", judicial_movement: "Actuacion externa" };
@@ -62,6 +62,11 @@ export default function AssistantPage() {
             {t.reply.unverified && t.reply.unverified.length > 0 && (
               <p className="mt-2 rounded bg-amber-50 p-2 text-xs text-amber-900">
                 No pude comprobar en los documentos leidos: {t.reply.unverified.map((u) => u.text).join("; ")}. Revisalo en el documento antes de usarlo.
+              </p>
+            )}
+            {t.reply.injection_suspected && (
+              <p className="mt-2 rounded bg-red-50 p-2 text-xs text-red-900">
+                Un documento consultado contiene texto que intenta dar ordenes al asistente. No se siguio, pero revisa ese documento.
               </p>
             )}
             {t.reply.notice && <p className="mt-2 text-xs text-slate-500">El modelo de lenguaje no respondio; se uso el modo por reglas.</p>}

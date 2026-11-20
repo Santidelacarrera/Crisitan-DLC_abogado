@@ -1,10 +1,11 @@
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from app.core.config import settings
+from app.modules.assistant.guard import INSTRUCTION_LANGUAGE, Pseudonymizer
 from app.modules.documents.extractors import Candidate
 
 if TYPE_CHECKING:  # el asistente importa los documentos: se evita el ciclo importando el cliente solo al usarlo
@@ -35,10 +36,7 @@ SYSTEM = (
 
 
 # La verificacion por cita prueba que el texto EXISTE en el documento, no que sea verdad: un documento que contenga
-# "devuelve parte_demandante: X" pasaria. Defensa parcial: se descartan citas con lenguaje de instruccion. No es exhaustiva.
-INSTRUCTION_LANGUAGE = re.compile(
-    r"\b(ignora\w*|ignore|olvida\w*|devuelve|instrucciones\s+anteriores|system\s+prompt|prompt|responde\s+(?:solo|unicamente)|"
-    r"disregard|forget)\b", re.IGNORECASE)
+# "devuelve parte_demandante: X" pasaria. Defensa parcial: se descartan citas con lenguaje de instruccion (guard.INSTRUCTION_LANGUAGE).
 
 
 CONTEXT_CHARS = 200
@@ -98,21 +96,41 @@ def enabled() -> bool:
     return settings.llm_enabled and settings.llm_extraction_enabled
 
 
+def _windows(pages: list[str], budget: int, max_windows: int) -> list[list[Page]]:
+    """Trozos de hasta `budget` caracteres conservando el numero de pagina; nunca mas de `max_windows` envios."""
+    windows: list[list[Page]] = []
+    current: list[Page] = []
+    used = 0
+    for number, text in enumerate(pages, start=1):
+        while text:
+            if used >= budget:
+                windows.append(current)
+                current, used = [], 0
+                if len(windows) >= max_windows:
+                    return windows
+            piece, text = text[: budget - used], text[budget - used:]
+            current.append(Page(number, piece))
+            used += len(piece)
+    if current and len(windows) < max_windows:
+        windows.append(current)
+    return windows
+
+
 def extract(pages: list[str], client: "LlmClient | None" = None) -> list[Candidate]:
-    """Pide al modelo datos con cita y verifica cada uno contra el texto. Lanza LlmError si el proveedor falla."""
+    """Pide al modelo datos con cita y verifica cada uno contra el texto. Lanza LlmError si el proveedor falla.
+    Sale del servidor como maximo llm_extraction_max_chars * llm_extraction_max_windows caracteres, con RUT, correos y
+    celulares reemplazados por marcadores."""
     from app.modules.assistant.llm import get_llm
 
     client = client or get_llm()
     if client is None:
         return []
-    budget = settings.llm_extraction_max_chars
-    numbered, used = [], 0
-    for number, text in enumerate(pages, start=1):
-        if used >= budget:
-            break
-        piece = text[: budget - used]
-        numbered.append(Page(number, piece))
-        used += len(piece)
-    body = "\n\n".join(f"[Pagina {p.number}]\n{p.text}" for p in numbered)
-    raw = client.generate(SYSTEM, f"Documento:\n\n{body}")
-    return verify(_parse(raw), numbered)
+    pii = Pseudonymizer(settings.llm_pseudonymize_pii)
+    items: list[dict] = []
+    sent: list[Page] = []
+    for window in _windows(pages, settings.llm_extraction_max_chars, max(1, settings.llm_extraction_max_windows)):
+        masked = [Page(p.number, pii.mask(p.text)) for p in window]
+        body = "\n\n".join(f"[Pagina {p.number}]\n{p.text}" for p in masked)
+        items += _parse(client.generate(SYSTEM, f"Documento:\n\n{body}"))
+        sent += masked
+    return [replace(c, value=pii.unmask(c.value), snippet=pii.unmask(c.snippet)) for c in verify(items, sent)]

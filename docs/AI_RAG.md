@@ -21,7 +21,7 @@ fragmento responde) la medicion anterior fue 3 de 4. Un modelo mayor (por ejempl
 
 ### Antes de este modo (solo texto)
 
-Busqueda de texto completo de PostgreSQL (`to_tsvector('spanish')`, indice GIN) sobre fragmentos de ~1200 caracteres con su pagina.
+Busqueda de texto completo de PostgreSQL (`to_tsvector('spanish')`, indice GIN) sobre fragmentos de hasta 1200 caracteres con su pagina, cortados en parrafo, oracion o espacio (antes se cortaban a mitad de palabra; los documentos ya procesados conservan sus fragmentos hasta reprocesarlos).
 La busqueda de la API de documentos (`/search`) consulta solo documentos **aprobados**; el asistente tambien los pendientes, marcados. En ambos casos solo de expedientes que el usuario puede ver; el filtro de permisos va antes del ranking.
 Sin `EMBEDDINGS_ENABLED` no hay busqueda semantica: es la configuracion por defecto.
 
@@ -49,6 +49,10 @@ Sin `EMBEDDINGS_ENABLED` no hay busqueda semantica: es la configuracion por defe
   documentos como datos y no calcular plazos. La respuesta incluye `grounded` (si se apoyo en alguna herramienta) y la interfaz
   avisa cuando no fue asi.
 - **Verificacion de la respuesta** (`analysis.verify_answer`): tras responder, cada cifra y cada cita textual de la respuesta se busca en lo que devolvieron las herramientas y en la pregunta. Lo que no aparece va en `unverified` y la interfaz avisa "No pude comprobar en los documentos leidos". Es una heuristica: detecta cifras inventadas o de otro documento, pero no prueba que una cifra presente este bien atribuida ni revisa cifras menores de 100 sin unidad.
+- **Autocorreccion**: si la verificacion encuentra cifras o citas sin respaldo, el modelo recibe una sola vez la lista y debe comprobarlas con las herramientas, corregirlas o quitarlas antes de responder (`revised: true`). Lo que siga sin respaldo se muestra como aviso. Las respuestas previas del asistente que envia el navegador ya no cuentan como evidencia: una cifra solo queda verificada si salio de una herramienta en esta consulta o la escribio el usuario.
+- **Seudonimizacion** (`LLM_PSEUDONYMIZE_PII`, activa por defecto): RUT, correos y celulares chilenos se reemplazan por marcadores estables (`[RUT_1]`) en la pregunta, el historial y los resultados de herramientas antes de salir al proveedor; los argumentos de herramientas y la respuesta se restituyen en el servidor. Nombres de personas no se ocultan (son el objeto de la consulta). Es una expresion regular: un RUT escrito de forma no estandar puede pasar.
+- **Inyeccion de instrucciones**: si un resultado de herramienta contiene texto con forma de orden a un asistente, se le agrega `security_note` para el modelo, la respuesta trae `injection_suspected: true` y la auditoria lo registra. Misma heuristica que la extraccion (`assistant/guard.py`), ampliada a formulaciones como "actua como", "nuevas instrucciones" o marcadores de rol.
+- **Auditoria** de cada chat con LLM: herramientas, documentos consultados, cifras sin verificar, si hubo autocorreccion, sospecha de inyeccion y cuantos datos se seudonimizaron (sin contenido).
 - Si el proveedor falla, se cae al modo por reglas y la respuesta lo indica.
 - La busqueda del asistente exige todas las palabras; si no hay resultados reintenta con cualquiera de ellas y lo marca como *coincidencias parciales* (sinonimos y parafrasis siguen sin resolverse sin embeddings: lo compensa el LLM reformulando).
 
