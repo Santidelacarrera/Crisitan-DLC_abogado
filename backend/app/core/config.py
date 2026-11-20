@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     llm_extraction_max_chars: int = 6000
     llm_extraction_max_windows: int = 1
     llm_pseudonymize_pii: bool = True
+    assistant_episode_retention_days: int = 365
     embeddings_enabled: bool = False
     embeddings_model: str = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
     embeddings_cache_dir: str | None = None

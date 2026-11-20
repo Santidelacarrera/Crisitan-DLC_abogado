@@ -1,14 +1,14 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.modules.assistant import planner
+from app.modules.assistant import memory, planner
 from app.modules.assistant.llm import LlmClient, LlmError, chat_with_tools, get_llm
-from app.modules.assistant.models import AssistantFeedback
+from app.modules.assistant.models import AssistantEpisode, AssistantFeedback
 from app.modules.assistant.tools import ToolDenied, available_tools, describe_focus, run_tool
 from app.modules.audit import service as audit
 from app.modules.identity.deps import require
@@ -31,6 +31,11 @@ class ChatIn(BaseModel):
     message: str = Field(min_length=2, max_length=1000)
     history: list[Turn] = Field(default_factory=list, max_length=8)
     focus: Focus | None = None
+
+
+class EpisodeIn(BaseModel):
+    case_id: int
+    history: list[Turn] = Field(min_length=1, max_length=16)
 
 
 class FeedbackIn(BaseModel):
@@ -140,3 +145,36 @@ def list_feedback(rating: int | None = None, user: User = Depends(require("audit
         stmt = stmt.where(AssistantFeedback.rating == rating)
     return [{"id": f.id, "rating": f.rating, "question": f.question, "answer": f.answer, "comment": f.comment, "mode": f.mode,
              "sources": f.sources, "user_id": f.user_id, "created_at": f.created_at} for f in db.scalars(stmt)]
+
+
+def _episode_out(e: AssistantEpisode) -> dict:
+    return {"id": e.id, "case_id": e.case_id, "summary": e.summary, "method": e.method, "notice": memory.NOTICE,
+            "created_at": e.created_at, "updated_at": e.updated_at}
+
+
+@router.post("/episodes", status_code=201)
+def save_episode(body: EpisodeIn, user: User = Depends(require("cases:read")), db: Session = Depends(get_db),
+                 llm: LlmClient | None = Depends(get_llm)):
+    # Lo pide el usuario con un boton: la IA no guarda memoria por su cuenta.
+    try:
+        episode = memory.save_episode(db, user, body.case_id, [t.model_dump() for t in body.history], llm)
+    except LlmError:
+        episode = memory.save_episode(db, user, body.case_id, [t.model_dump() for t in body.history], None)
+    db.commit()
+    return _episode_out(episode)
+
+
+@router.get("/episodes")
+def list_episodes(case_id: int, user: User = Depends(require("cases:read")), db: Session = Depends(get_db)):
+    return [_episode_out(e) for e in memory.recall(db, user, case_id, limit=50)]
+
+
+@router.delete("/episodes/{episode_id}", status_code=204)
+def delete_episode(episode_id: int, user: User = Depends(require("cases:read")), db: Session = Depends(get_db)):
+    episode = db.get(AssistantEpisode, episode_id)
+    if episode is None or episode.user_id != user.id:
+        raise HTTPException(404, "not_found")
+    db.delete(episode)
+    audit.record(db, "assistant.episode_deleted", org_id=user.organization_id, actor_id=user.id, entity="assistant_episode",
+                 entity_id=episode_id, detail={"case_id": episode.case_id})
+    db.commit()

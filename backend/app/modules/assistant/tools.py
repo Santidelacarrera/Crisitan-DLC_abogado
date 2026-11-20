@@ -8,7 +8,7 @@ from sqlalchemy import and_, case, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.modules.assistant import analysis
+from app.modules.assistant import analysis, memory
 from app.modules.calendar import router as calendar_api
 from app.modules.calendar.models import CalendarEvent, Task
 from app.modules.cases import router as cases_api
@@ -383,6 +383,13 @@ def _chronology(db: Session, user: User, a: CaseArgs) -> dict:
     return {"case": {"id": case.id, "name": case.name}, "items": items, "sources": sources}
 
 
+def _recall(db: Session, user: User, a: CaseArgs) -> dict:
+    episodes = memory.recall(db, user, a.case_id)
+    return {"case_id": a.case_id, "notice": memory.NOTICE,
+            "episodes": [{"saved_at": e.updated_at.isoformat(), "method": e.method, "summary": e.summary} for e in episodes],
+            "sources": [{"type": "assistant_episode", "id": e.id} for e in episodes]}
+
+
 TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("find_cases", "PRIMER PASO cuando la pregunta nombra un expediente, cliente, contraparte o rol: devuelve los expedientes que coinciden con su case_id, cliente y cantidad de documentos. Usa el case_id para acotar las demas herramientas", "cases:read", FindCasesArgs, _find_cases),
     Tool("case_overview", "Ficha completa de UN expediente: datos, cliente, partes, documentos (con su estado de validacion), eventos, tareas y ultimas actuaciones", "cases:read", CaseArgs, _overview),
@@ -391,6 +398,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("extract_numbers", "Extrae TODAS las cifras de un documento (montos, porcentajes, cantidades con unidad) y sus fechas, cada una con pagina y contexto. Usala para preguntas de valores, totales o cantidades", "cases:read", NumbersArgs, _numbers),
     Tool("calculate", "Calculadora exacta (+ - * / % ** y parentesis). Usala SIEMPRE para sumar, restar, promediar o comparar cifras en vez de calcular de memoria", "cases:read", CalcArgs, _calculate),
     Tool("search_documents", "Busca palabras en el texto de los documentos (aprobados y pendientes de validacion). Puede acotarse con case_id o document_id: HAZLO siempre que la pregunta se refiera a un expediente o documento concreto. Compara palabras, no sinonimos: usa 1 a 3 palabras clave y reintenta con otras si no hay resultados", "cases:read", SearchArgs, _search),
+    Tool("recall_previous_work", "Resumenes guardados de conversaciones anteriores del usuario sobre UN expediente (memoria entre sesiones). Usala cuando la pregunta retome trabajo previo ('lo que vimos', 'la vez pasada', 'como quedo'). Son resumenes de IA no confirmados: verifica en los documentos antes de afirmar un dato", "cases:read", CaseArgs, _recall),
     Tool("case_chronology", "Cronologia de un expediente con su origen", "cases:read", CaseArgs, _chronology),
     Tool("count_cases", "Cuenta expedientes visibles por materia o estado", "cases:read", CountCasesArgs, _count_cases),
     Tool("list_events", "Eventos confirmados en un rango de fechas", "cases:read", EventsArgs, _list_events),
