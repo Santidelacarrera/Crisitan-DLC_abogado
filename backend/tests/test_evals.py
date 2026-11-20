@@ -118,3 +118,16 @@ def test_routing_accuracy_and_known_limits(capsys):
     assert accuracy >= MIN_ROUTING_ACCURACY
     assert len(hard_correct) <= 1, "el enrutador ya resuelve estas: muevelas a ROUTING"
     assert plan("hazme un cafe") is None
+
+
+def test_analysis_bank_documents_survive_pdf_extraction_intact():
+    """Si el PDF de prueba recorta texto, el banco mide contra datos que el modelo nunca vio."""
+    import pymupdf
+
+    from evals.analysis_bank import DOCUMENTS as BANK
+    from tests.test_documents import make_pdf
+
+    for _, filename, pages, _ in BANK:
+        with pymupdf.open(stream=make_pdf(pages), filetype="pdf") as pdf:
+            extracted = [p.get_text() for p in pdf]
+        assert [" ".join(t.split()) for t in extracted] == [" ".join(t.split()) for t in pages], filename

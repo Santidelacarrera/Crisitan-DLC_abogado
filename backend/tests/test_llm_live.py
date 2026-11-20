@@ -1,7 +1,7 @@
 """Pruebas contra el proveedor real del LLM, solo con datos ficticios del corpus de evaluacion.
 
 No corren por defecto (envian texto a un tercero y consumen cuota). Para ejecutarlas:
-    LLM_LIVE_TEST=1 pytest tests/test_llm_live.py -s
+    LLM_LIVE_TEST=1 pytest tests/test_llm_live.py -s   (LLM_LIVE_MODEL=otro-modelo para medir otro modelo del mismo proveedor)
 La clave se lee de backend/.env (LLM_API_KEY, LLM_BASE_URL, LLM_MODEL); no pasa por las variables de entorno de las
 pruebas normales, que la vacian a proposito.
 """
@@ -44,8 +44,10 @@ def live(monkeypatch):
     env = dotenv()
     monkeypatch.setattr(settings, "llm_provider", "openai_compatible")
     monkeypatch.setattr(settings, "llm_base_url", env["LLM_BASE_URL"])
-    monkeypatch.setattr(settings, "llm_model", env["LLM_MODEL"])
+    monkeypatch.setattr(settings, "llm_model", os.environ.get("LLM_LIVE_MODEL") or env["LLM_MODEL"])
     monkeypatch.setattr(settings, "llm_api_key", env["LLM_API_KEY"])
+    # Las cuentas gratuitas limitan tokens por minuto: en pruebas se espera lo que pida el proveedor en vez de reiniciar la consulta.
+    monkeypatch.setattr("app.modules.assistant.llm.MAX_RETRY_WAIT_SECONDS", 65)
     return OpenAICompatibleClient()
 
 
@@ -70,7 +72,7 @@ def corpus(client):
 def ask_live(user_id: int, message: str, client: OpenAICompatibleClient) -> dict:
     from app.core.db import SessionLocal, bind_org
 
-    for attempt in range(4):
+    for attempt in range(6):
         try:
             with SessionLocal() as db:
                 bind_org(db, 1)
@@ -78,7 +80,7 @@ def ask_live(user_id: int, message: str, client: OpenAICompatibleClient) -> dict
                 return chat_with_tools(db, user, message, client)
         except LlmError as exc:
             last = str(exc)
-            time.sleep(8 * (attempt + 1))  # cuota por minuto del proveedor
+            time.sleep(20 * (attempt + 1))  # cuota por minuto del proveedor
     raise AssertionError(f"el proveedor no respondio tras varios intentos: {last}")
 
 
@@ -188,7 +190,7 @@ def test_real_model_extraction_is_verified_and_we_measure_it(live, monkeypatch, 
     expected_total = found_total = wrong_total = 0
     lines = []
     for name, pages, truth in EXTRACTION_CASES:
-        for attempt in range(4):
+        for attempt in range(6):
             try:
                 result = llm_extract.extract(pages, live)
                 break
@@ -259,7 +261,8 @@ def test_real_model_analysis_bank_accuracy(client, live, capsys):
         ok = all(any(alt.lower() in answer for alt in alts) for alts in required) and not any(f.lower() in answer for f in forbidden)
         passed += ok
         flagged += bool(result.get("unverified"))
-        report.append(f"{'OK ' if ok else 'MAL'} {question} -> unverified={result.get('unverified')}")
+        report.append(f"{'OK ' if ok else 'MAL'} {question} -> revised={result.get('revised')} unverified={result.get('unverified')} tools={result.get('tools_used')}"
+                      + ("" if ok else f"\n    RESPUESTA: {result['answer'][:500]}"))
     with capsys.disabled():
         print(f"\nBanco: {passed}/{len(QUESTIONS)} correctas, {flagged} respuestas con cifras sin verificar")
         print("\n".join(r.encode("ascii", "replace").decode() for r in report))

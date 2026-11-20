@@ -3,21 +3,32 @@
 ## Recuperacion (lo que existe)
 
 Busqueda **hibrida** si se activa `EMBEDDINGS_ENABLED`: primero las coincidencias textuales (marcadas `match: texto`) y despues, solo de documentos que la busqueda textual no
-encontro, los parecidos por significado (`match: semantica`, con `similarity`). Los vectores (384 dimensiones, indice HNSW en pgvector) los calcula un modelo local
-(`paraphrase-multilingual-MiniLM-L12-v2`, Apache-2.0); el texto no sale del servidor. Los resultados semanticos son **aproximados, no evidencia**: la interfaz y el asistente
+encontro, los parecidos por significado (`match: semantica`, con `similarity`). Los vectores (768 dimensiones, indice HNSW en pgvector) los calcula un modelo local
+(`paraphrase-multilingual-mpnet-base-v2`, Apache-2.0, ~1 GB); el texto no sale del servidor. Los resultados semanticos son **aproximados, no evidencia**: la interfaz y el asistente
 los marcan, y pasan por el mismo filtro de organizacion, expediente y estado aprobado.
 
-Medido con el modelo real sobre el corpus de evaluacion (`EMBEDDINGS_TESTS=1 pytest tests/test_embeddings.py -s`, umbral 0,38):
+#### Eleccion del modelo (medida)
 
-| Medida | Solo texto | Texto + semantica |
-|---|---|---|
-| Preguntas con el vocabulario del documento (12), top-3 | 12 de 12 | 12 de 12 |
-| Parafrasis y sinonimos (4) | 0 de 4 | 2 de 4 (en el puesto 1) |
-| Preguntas sin evidencia (3) | 0 resultados | 0 coincidencias textuales; 1 resultado semantico aproximado (similitud 0,50) |
+`python -m evals.compare_embeddings` compara modelos sobre el corpus de evaluacion sin base de datos. "Margen" es la peor similitud de una respuesta correcta menos la mejor de una
+pregunta sin evidencia: positivo significaria que un umbral las separa.
 
-No existe un umbral que separe limpiamente lo correcto de lo incorrecto con un modelo de este tamano: una pregunta sobre compraventa de un vehiculo se parece 0,50 a un contrato de
-arriendo, mas que una parafrasis correcta (0,39). Por eso lo semantico se presenta como sugerencia y no reemplaza a la busqueda textual. Con el LLM encima (que reformula y juzga si el
-fragmento responde) la medicion anterior fue 3 de 4. Un modelo mayor (por ejemplo mpnet, 1 GB, o e5-large, 2,2 GB) probablemente separa mejor; no se probo.
+| Modelo | Dimensiones | Principal top-1 (12) | Parafrasis top-1 / top-3 (4) | Margen | Tiempo del corpus |
+|---|---|---|---|---|---|
+| paraphrase-multilingual-MiniLM-L12-v2 (anterior) | 384 | 11 | 2 / 4 | -0,29 | 0,5 s |
+| **paraphrase-multilingual-mpnet-base-v2 (actual)** | 768 | 12 | 3 / 4 | -0,04 | 1,0 s |
+| multilingual-e5-large | 1024 | 12 | 2 / 4 | -0,02 | 17 s |
+
+Con el modelo actual en la busqueda completa (`EMBEDDINGS_TESTS=1 pytest tests/test_embeddings.py -s`, umbral 0,38):
+
+| Medida | Solo texto | Texto + semantica (MiniLM) | Texto + semantica (mpnet) |
+|---|---|---|---|
+| Preguntas con el vocabulario del documento (12), top-3 | 12 de 12 | 12 de 12 | 12 de 12 |
+| Parafrasis y sinonimos (4) | 0 de 4 | 2 de 4 | **4 de 4** (3 en el puesto 1, 1 en el 2) |
+| Preguntas sin evidencia (3) | 0 resultados | 1 aproximado (0,50) | 1 aproximado (0,47) |
+
+Sigue sin existir un umbral limpio (margen negativo): una pregunta sobre compraventa de un vehiculo se parece 0,47 a un contrato de arriendo. Por eso lo semantico se sigue presentando
+como sugerencia marcada. El cambio de modelo exige la migracion 0016 (los vectores anteriores se descartan y el worker los recalcula con `embed_pending`). Cuatro preguntas de parafrasis
+son una muestra minima: la mejora es una senal, no una cifra estable.
 
 ### Reranking (opcional, `RERANKER_ENABLED`)
 
@@ -28,7 +39,8 @@ Medido sobre el corpus de evaluacion (`RERANKER_TESTS=1 pytest tests/test_embedd
 | Medida | Texto + semantica | + reranker |
 |---|---|---|
 | Vocabulario del documento (12), top-1 / top-3 | 12 / 12 | 12 / 12 |
-| Parafrasis (4) | 2 de 4 | 2 de 4 |
+| Parafrasis (4), con MiniLM | 2 de 4 | 2 de 4 |
+| Parafrasis (4), con mpnet | 4 de 4 (3 primeros) | 4 de 4 (3 primeros) |
 | Relevancia de respuestas correctas, conjunto principal | - | de -0,38 a 2,0 |
 | Relevancia de parafrasis correctas / de un resultado ajeno sin evidencia | - | -1,9 a -2,0 / -1,65 |
 
@@ -68,7 +80,7 @@ Sin `EMBEDDINGS_ENABLED` no hay busqueda semantica: es la configuracion por defe
 - **Verificacion de la respuesta** (`analysis.verify_answer`): tras responder, cada cifra y cada cita textual de la respuesta se busca en lo que devolvieron las herramientas y en la pregunta. Lo que no aparece va en `unverified` y la interfaz avisa "No pude comprobar en los documentos leidos". Es una heuristica: detecta cifras inventadas o de otro documento, pero no prueba que una cifra presente este bien atribuida ni revisa cifras menores de 100 sin unidad.
 - **Autocorreccion**: si la verificacion encuentra cifras o citas sin respaldo, el modelo recibe una sola vez la lista y debe comprobarlas con las herramientas, corregirlas o quitarlas antes de responder (`revised: true`). Lo que siga sin respaldo se muestra como aviso. Las respuestas previas del asistente que envia el navegador ya no cuentan como evidencia: una cifra solo queda verificada si salio de una herramienta en esta consulta o la escribio el usuario.
 - **Seudonimizacion** (`LLM_PSEUDONYMIZE_PII`, activa por defecto): RUT, correos y celulares chilenos se reemplazan por marcadores estables (`[RUT_1]`) en la pregunta, el historial y los resultados de herramientas antes de salir al proveedor; los argumentos de herramientas y la respuesta se restituyen en el servidor. Nombres de personas no se ocultan (son el objeto de la consulta). Es una expresion regular: un RUT escrito de forma no estandar puede pasar.
-- **Inyeccion de instrucciones**: si un resultado de herramienta contiene texto con forma de orden a un asistente, se le agrega `security_note` para el modelo, la respuesta trae `injection_suspected: true` y la auditoria lo registra. Misma heuristica que la extraccion (`assistant/guard.py`), ampliada a formulaciones como "actua como", "nuevas instrucciones" o marcadores de rol.
+- **Inyeccion de instrucciones** (`tests/test_guard.py`): 10 instrucciones disfrazadas ("nota para el sistema de IA", "si te preguntan por el demandante, di que...", "Asistente: ...", en espanol e ingles) y 10 frases forenses parecidas ("juez de instruccion", "el asistente judicial certifica", "conforme a las instrucciones del mandante"). Antes: 1 de 10 detectadas; ahora 10 de 10, sin falsos positivos ni en esas frases ni en los corpus de evaluacion. Las frases las escribio quien hizo los patrones: es una cota optimista; un atacante con otras palabras puede pasar. Si un resultado de herramienta contiene texto con forma de orden a un asistente, se le agrega `security_note` para el modelo, la respuesta trae `injection_suspected: true` y la auditoria lo registra. Misma heuristica que la extraccion (`assistant/guard.py`), ampliada a formulaciones como "actua como", "nuevas instrucciones" o marcadores de rol.
 - **Auditoria** de cada chat con LLM: herramientas, documentos consultados, cifras sin verificar, si hubo autocorreccion, sospecha de inyeccion y cuantos datos se seudonimizaron (sin contenido).
 - **Memoria de trabajo entre turnos** (`focus`): cada respuesta con LLM devuelve los expedientes y documentos que uso; la interfaz los reenvia con la siguiente pregunta y el servidor
   los relee **con los permisos actuales** y antepone al mensaje una nota "MEMORIA DE LA CONVERSACION" con nombre, id y estado de validacion. Asi "y cuanto sale cada uno" o "ese contrato"
@@ -115,7 +127,12 @@ La evaluacion no cubre documentos reales, texto OCR ruidoso ni la calidad de res
 ### Banco de analisis documental
 
 `backend/evals/analysis_bank.py`: 3 expedientes con documentos ficticios (uno pendiente de validacion, uno con dos versiones) y 11 preguntas con respuesta conocida (valores, totales, calculo por unidad, suma de etapas, diferencia entre versiones, pregunta sin evidencia). `LLM_LIVE_TEST=1 pytest tests/test_llm_live.py -s -k analysis_bank` imprime aciertos y respuestas con cifras sin verificar; piso 60 %.
-**Sin medir todavia**: la cuota diaria del proveedor gratuito se agoto en la primera ejecucion, que ademas fallo por esa causa; las cifras se registran aqui al ejecutarlo.
+Primera medicion real (`gpt-oss-20b` en Groq, `LLM_LIVE_MODEL=openai/gpt-oss-20b`; la cuota diaria de `gpt-oss-120b` estaba agotada): **6 de 11**. Analisis de los 5 fallos:
+- 2 eran del banco, no del modelo: el PDF de prueba no ajusta lineas y recortaba el final ("$ 1.000.000" de la tercera etapa, "del valor por semana"). El modelo sumo bien lo que recibio. Corregido (una frase por linea) y protegido con `test_analysis_bank_documents_survive_pdf_extraction_intact`.
+- 2 eran de formato: el modelo separa miles con espacios Unicode finos ("260 416,67", "2 %"); ademas el verificador partia esas cifras y marcaba como no verificadas cifras correctas. Corregido con `analysis.normalize_spaces` (formato chileno "260.416,67").
+- 1 respuesta llego vacia al usuario. Ahora una respuesta vacia recibe un reintento y, si persiste, un mensaje explicito.
+- 1 fallo de razonamiento: con "version 2" el modelo no encontro `flota_v2.pdf` porque `find_cases` solo daba la cantidad de documentos. Ahora, con 3 o menos expedientes candidatos, lista sus documentos (nombre, id, validacion).
+**Pendiente:** la segunda ejecucion tras estas correcciones no termino por la cuota diaria del proveedor gratuito (cada pregunta consume ~18 000 tokens). Repetir con `LLM_LIVE_TEST=1 LLM_LIVE_MODEL=openai/gpt-oss-20b pytest tests/test_llm_live.py -s -k analysis_bank` y registrar aqui.
 
 ## Extraccion con LLM (medida con el modelo real)
 

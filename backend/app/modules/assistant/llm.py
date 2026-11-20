@@ -56,6 +56,8 @@ REVISION_PROMPT = ("REVISION AUTOMATICA: estas cifras o citas de tu respuesta no
                    "Verifica cada una con las herramientas (read_document, extract_numbers, calculate). Si es un calculo tuyo, hazlo con "
                    "calculate; si no puedes respaldarla, quitala o di expresamente que no esta verificada. Luego entrega la respuesta "
                    "final completa, sin mencionar esta revision.")
+EMPTY_PROMPT = ("Tu respuesta quedo vacia. Con lo que ya devolvieron las herramientas (o consultando lo que falte), entrega ahora la "
+                "respuesta final completa al usuario.")
 
 
 def system_prompt() -> str:
@@ -267,15 +269,17 @@ def chat_with_tools(db: Session, user: User, message: str, client: LlmClient, hi
     for number in range(rounds):
         turn = client.complete(state, tools)
         if not turn.calls:
-            answer = pii.unmask(turn.text)
+            answer = analysis.normalize_spaces(pii.unmask(turn.text))
             unverified = analysis.verify_answer(answer, evidence)
-            if unverified and not revised and number + 1 < rounds:
+            if (unverified or not answer) and not revised and number + 1 < rounds:
                 # Una sola oportunidad de corregirse con las herramientas antes de mostrar avisos al usuario.
                 revised = True
                 items = "; ".join(f["text"] for f in unverified)
-                state.append({"role": "assistant", "content": turn.text})
-                state.append({"role": "user", "content": pii.mask(REVISION_PROMPT.format(items=items))})
+                state.append({"role": "assistant", "content": turn.text or "(sin respuesta)"})
+                state.append({"role": "user", "content": pii.mask(REVISION_PROMPT.format(items=items) if unverified else EMPTY_PROMPT)})
                 continue
+            if not answer:
+                answer = "No pude redactar una respuesta con la informacion encontrada. Reformula la pregunta o indica el expediente."
             unique = [dict(t) for t in {tuple(sorted(s.items())) for s in sources}]
             return {"answer": answer, "sources": unique, "tools_used": used, "grounded": bool(unique), "trace": trace,
                     "unverified": unverified, "revised": revised, "pii_masked": pii.masked, **flags}

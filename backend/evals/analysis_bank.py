@@ -5,17 +5,20 @@ CLIENTS = {"sensores": "Redes y Sensores SpA", "arriendo": "Inmobiliaria Otra Lt
 CASES = {"sensores": ("Red de sensores", "sensores"), "arriendo": ("Arriendo oficinas", "arriendo"),
          "flota": ("Flota de camiones", "flota")}
 
-# (caso, nombre de archivo, paginas, aprobado)
+# (caso, nombre de archivo, paginas, aprobado). Una frase por linea: el PDF de prueba no ajusta lineas y recortaria el resto.
 DOCUMENTS = [
     ("sensores", "contrato_sensores.pdf", [
         "Contrato de suministro e instalacion de red de sensores.",
-        "Valor total del contrato: $ 12.500.000. Cantidad de sensores: 48. Garantia: 24 meses. Multa por atraso: 2% del valor por semana."], False),
+        "Valor total del contrato: $ 12.500.000.\nCantidad de sensores: 48.\nGarantia: 24 meses.\n"
+        "Multa por atraso: 2% del valor por semana."], False),
     ("sensores", "anexo_sensores.pdf", [
-        "Anexo 1. Etapa de instalacion: $ 4.000.000. Etapa de puesta en marcha: $ 2.500.000. Etapa de capacitacion: $ 1.000.000."], True),
+        "Anexo 1.\nEtapa de instalacion: $ 4.000.000.\nEtapa de puesta en marcha: $ 2.500.000.\n"
+        "Etapa de capacitacion: $ 1.000.000."], True),
     ("arriendo", "arriendo.pdf", [
-        "Contrato de arriendo de oficinas. Valor total del contrato: $ 3.200.000. Cantidad: 2 oficinas. Plazo: 12 meses."], True),
-    ("flota", "flota_v1.pdf", ["Contrato de flota version 1. Cantidad de camiones: 10. Valor total del contrato: $ 80.000.000."], True),
-    ("flota", "flota_v2.pdf", ["Contrato de flota version 2 (modificacion). Cantidad de camiones: 12. Valor total del contrato: $ 96.000.000."], True),
+        "Contrato de arriendo de oficinas.\nValor total del contrato: $ 3.200.000.\nCantidad: 2 oficinas.\nPlazo: 12 meses."], True),
+    ("flota", "flota_v1.pdf", ["Contrato de flota version 1.\nCantidad de camiones: 10.\nValor total del contrato: $ 80.000.000."], True),
+    ("flota", "flota_v2.pdf", ["Contrato de flota version 2 (modificacion).\nCantidad de camiones: 12.\n"
+                               "Valor total del contrato: $ 96.000.000."], True),
 ]
 
 QUESTIONS = [

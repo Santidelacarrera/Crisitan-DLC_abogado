@@ -486,3 +486,31 @@ def test_feedback_is_stored_per_organization_audited_and_reviewable_only_by_audi
     bootstrap(other, org="Estudio B", email="b@b.cl")
     login(other, "b@b.cl")
     assert other.get("/api/v1/assistant/feedback").json() == []
+
+
+def test_unicode_digit_group_spaces_become_chilean_thousands_separators():
+    from app.modules.assistant.analysis import normalize_spaces, verify_answer
+
+    assert normalize_spaces("Cada sensor: $260\u202f416,67; multa 2\u202f%; total 12\u00a0500\u00a0000.") == \
+        "Cada sensor: $260.416,67; multa 2 %; total 12.500.000."
+    assert normalize_spaces("Rol C-1234 del 2025") == "Rol C-1234 del 2025"
+    assert verify_answer(normalize_spaces("$260\u202f416,67"), ['{"result": "260416.6666666666666666666667"}']) == []
+
+
+def test_an_empty_final_answer_gets_one_retry_and_never_reaches_the_user_empty(lawyer, use_llm):
+    _, _, d1, _ = _two_cases_with_docs(lawyer)
+    seen: list[dict] = []
+    use_llm(_doc_tool_then(lawyer, d1, ["", "El valor es $12.500.000."], seen))
+    reply = ask(lawyer, "valor del contrato de sensores")
+    assert reply["answer"] == "El valor es $12.500.000." and reply["revised"] is True
+    assert "respuesta quedo vacia" in seen[2]["messages"][-1]["content"]
+
+    use_llm(_doc_tool_then(lawyer, d1, [""], []))
+    assert ask(lawyer, "valor del contrato de sensores")["answer"].startswith("No pude redactar")
+
+
+def test_find_cases_lists_the_documents_of_few_candidates_so_the_model_can_pick_by_name(lawyer, use_llm):
+    sensors, _, d1, _ = _two_cases_with_docs(lawyer)
+    (found,) = run_tools(lawyer, use_llm, [("find_cases", {"query": "red de sensores"})])
+    case = next(c for c in found["cases"] if c["case_id"] == sensors)
+    assert [d["document_id"] for d in case["document_list"]] == [d1] and case["document_list"][0]["filename"] == "sensores.pdf"
