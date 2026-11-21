@@ -11,6 +11,7 @@ from app.modules.assistant.llm import LlmClient, LlmError, chat_with_tools, get_
 from app.modules.assistant.models import AssistantEpisode, AssistantFeedback
 from app.modules.assistant.tools import ToolDenied, available_tools, describe_focus, run_tool
 from app.modules.audit import service as audit
+from app.modules.documents.models import Document
 from app.modules.identity.deps import require
 from app.modules.identity.models import User
 
@@ -47,10 +48,12 @@ class FeedbackIn(BaseModel):
     sources: list[dict] = Field(default_factory=list, max_length=50)
 
 
-def _focus_of(sources: list[dict]) -> dict:
-    case_ids = [s["id"] for s in sources if s.get("type") == "case"]
-    document_ids = [s["id"] for s in sources if s.get("type") == "document"]
-    return {"case_ids": list(dict.fromkeys(case_ids))[:5], "document_ids": list(dict.fromkeys(document_ids))[:5]}
+def _focus_of(db: Session, sources: list[dict]) -> dict:
+    document_ids = list(dict.fromkeys(s["id"] for s in sources if s.get("type") == "document"))
+    # El expediente de un documento consultado tambien es foco: permite guardar la memoria en ese expediente.
+    of_documents = db.scalars(select(Document.case_id).where(Document.id.in_(document_ids), Document.case_id.is_not(None))).all()
+    case_ids = [s["id"] for s in sources if s.get("type") == "case"] + list(of_documents)
+    return {"case_ids": list(dict.fromkeys(case_ids))[:5], "document_ids": document_ids[:5]}
 
 
 def _answer(tool: str, result: dict) -> str:
@@ -103,7 +106,7 @@ def chat(
                                  "unverified": len(result["unverified"]), "revised": result["revised"],
                                  "injection_suspected": result["injection_suspected"], "pii_masked": result["pii_masked"]})
             db.commit()
-            return {"mode": "llm", "tool": None, "focus": _focus_of(result["sources"]), **result}
+            return {"mode": "llm", "tool": None, "focus": _focus_of(db, result["sources"]), **result}
         except LlmError as exc:
             notice = f"llm_unavailable:{exc}"
     chosen = planner.plan(body.message)

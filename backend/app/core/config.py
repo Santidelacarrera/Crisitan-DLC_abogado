@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     llm_extraction_max_windows: int = 1
     llm_pseudonymize_pii: bool = True
     assistant_episode_retention_days: int = 365
+    public_search_enabled: bool = False
+    public_search_api_key: str | None = None
+    public_search_domains: list[str] = ["bcn.cl", "leychile.cl", "pjud.cl", "tribunalconstitucional.cl", "contraloria.cl",
+                                        "diariooficial.interior.gob.cl"]
     embeddings_enabled: bool = False
     embeddings_model: str = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
     embeddings_cache_dir: str | None = None
@@ -89,6 +93,12 @@ class Settings(BaseSettings):
                 raise ValueError("LLM_ENABLED requiere LLM_API_KEY")
             if self.llm_provider == "openai_compatible" and not (self.llm_base_url and self.llm_model):
                 raise ValueError("El proveedor openai_compatible requiere LLM_BASE_URL y LLM_MODEL")
+        return self
+
+    @model_validator(mode="after")
+    def public_search_has_key(self) -> "Settings":
+        if self.public_search_enabled and not self.public_search_api_key:
+            raise ValueError("PUBLIC_SEARCH_ENABLED requiere PUBLIC_SEARCH_API_KEY (Brave Search API)")
         return self
 
     @model_validator(mode="after")
