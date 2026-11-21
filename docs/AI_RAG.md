@@ -30,6 +30,18 @@ Sigue sin existir un umbral limpio (margen negativo): una pregunta sobre comprav
 como sugerencia marcada. El cambio de modelo exige la migracion 0016 (los vectores anteriores se descartan y el worker los recalcula con `embed_pending`). Cuatro preguntas de parafrasis
 son una muestra minima: la mejora es una senal, no una cifra estable.
 
+### Secciones y fusion por rangos (busqueda del asistente)
+
+- **Secciones**: el texto se corta en los encabezados del escrito (EN LO PRINCIPAL, OTROSI, VISTOS, CONSIDERANDO, SE RESUELVE, CLAUSULA X, PRIMERO:,
+  numeros romanos, lineas cortas en mayusculas) y cada fragmento guarda su `section`, vigente en las paginas siguientes hasta el proximo encabezado.
+  Un fragmento no cruza un encabezado. Los resultados de `search_documents` traen la seccion y el asistente cita [documento, pagina, seccion].
+  Los documentos procesados antes de la migracion 0017 no tienen seccion hasta reprocesarlos.
+- **Fusion (RRF, k=60)**: `search_documents` toma 25 candidatos por texto completo y 25 por vector y los ordena por la suma de 1/(60 + puesto) en cada
+  lista; devuelve 8. Las puntuaciones de texto y de vector no son comparables y sus puestos si. Un fragmento hallado solo por significado sigue marcado
+  `semantica`. Medido en el corpus ficticio (`EMBEDDINGS_TESTS=1 pytest tests/test_embeddings.py -s -k assistant_search`): principal 12/12 en el
+  puesto 1, parafrasis 3/4 en el puesto 1 y 4/4 entre los 3 primeros, igual que el orden anterior (texto y luego semantica). **No hay mejora medida**;
+  la diferencia es que revisa 25 candidatos por lista en vez de 8, lo que deberia importar con muchos documentos parecidos (sin medir).
+
 ### Reranking (opcional, `RERANKER_ENABLED`)
 
 Un cross-encoder local (`jinaai/jina-reranker-v2-base-multilingual`, via fastembed; el texto no sale del servidor) lee la pregunta junto a cada candidato
@@ -90,6 +102,41 @@ Sin `EMBEDDINGS_ENABLED` no hay busqueda semantica: es la configuracion por defe
 - Si el proveedor falla, se cae al modo por reglas y la respuesta lo indica.
 - La busqueda del asistente exige todas las palabras; si no hay resultados reintenta con cualquiera de ellas y lo marca como *coincidencias parciales* (sinonimos y parafrasis siguen sin resolverse sin embeddings: lo compensa el LLM reformulando).
 
+## Memoria entre sesiones (episodica)
+
+- El usuario pulsa "Guardar esta conversacion" cuando la ultima respuesta trata de un solo expediente (`POST /assistant/episodes`). La IA no guarda
+  memoria por su cuenta.
+- Con LLM, el resumen lo escribe el modelo sobre texto seudonimizado (RUT, correos y celulares enmascarados) con la instruccion de usar solo lo
+  conversado; sin LLM se guardan las preguntas y el inicio de cada respuesta tal cual (`method: extractivo`).
+- Guardar de nuevo el mismo expediente dentro de 24 horas consolida en el mismo registro en vez de duplicarlo.
+- Es **privado de su autor** y cada lectura vuelve a comprobar que el usuario sigue viendo el expediente (un expediente restringido no se lee aunque
+  exista un resumen). Se puede borrar, queda auditado (`assistant.episode_created/updated/deleted`) y el worker lo elimina pasados
+  `ASSISTANT_EPISODE_RETENTION_DAYS` (365).
+- El asistente lo consulta con `recall_previous_work(case_id)`, rotulado como resumen de IA no confirmado: debe verificar en los documentos antes de
+  afirmar un dato.
+- **No hay memoria de entidades escrita por el LLM**: los datos de clientes, expedientes, partes y extracciones aprobadas en PostgreSQL son la fuente
+  de verdad (regla 4). Lo que la IA extrae sigue entrando como propuesta pendiente de validacion.
+
+## Respuesta por fuentes y datos estructurados
+
+- El prompt pide citar [documento, pagina N, seccion] y, cuando la respuesta mezcla fuentes, separarla en bloques: "Segun los documentos del expediente:",
+  "Segun fuentes publicas externas:" y "Analisis:" (deducciones y recomendaciones, sin datos nuevos). Es una instruccion al modelo: no se verifica
+  automaticamente que la respete.
+- `extract_structured_data(document_ids, fields)`: hasta 5 documentos a la vez con sus campos extraidos y estado (confirmado o propuesta), cifras y
+  fechas con pagina. No hace una extraccion nueva.
+
+## Fuentes juridicas publicas (opcional, `PUBLIC_SEARCH_ENABLED`)
+
+- `search_public_legal_sources(query)` consulta Brave Search API limitada a `PUBLIC_SEARCH_DOMAINS` (BCN/LeyChile, Poder Judicial, Tribunal
+  Constitucional, Contraloria, Diario Oficial); un resultado de otro dominio se descarta aunque el proveedor lo devuelva. El asistente solo ve la
+  herramienta si esta activada y con clave; sin clave el arranque falla.
+- Antes de salir del servidor, una consulta se **rechaza** si contiene RUT, correo o telefono, el nombre completo de un cliente, contraparte, expediente
+  o caratula registrados (5 caracteres o mas) o el rol/RIT/RUC de una causa del estudio. Las busquedas se auditan con la consulta y la cantidad de
+  resultados; los rechazos, sin el texto de la consulta.
+- Los resultados van rotulados como fuente externa no verificada, con enlace. Si el proveedor falla, el asistente recibe un error explicito, nunca
+  datos de reemplazo.
+- No hay busqueda de "mercado" ni de terceros: solo normas y jurisprudencia publicas.
+
 ## Evaluacion automatica
 
 `pytest tests/test_evals.py -s` mide, con un corpus ficticio (`backend/evals/`), la recuperacion y el enrutador, y falla si bajan de un piso
@@ -146,6 +193,11 @@ La muestra es pequena (5 documentos, una ejecucion, texto limpio y ficticio) y n
 
 - El modo LLM se probo contra Groq (`gpt-oss-120b`) con datos ficticios y con transporte simulado para Anthropic; no se probo contra la API de Anthropic ni con documentos reales, y la calidad de las respuestas redactadas no esta medida mas alla de las comprobaciones de arriba.
 - La evaluacion automatica existe para recuperacion y enrutamiento (ver arriba), no para la calidad de las respuestas redactadas por el LLM.
+- Busqueda en fuentes publicas: el filtro compara nombres completos registrados; un apellido suelto, un apodo o un hecho del caso descrito con otras
+  palabras pueden salir en la consulta. No se probo contra la API real de Brave (solo transporte simulado). Requiere visto bueno legal.
+- Memoria episodica: un resumen de LLM puede omitir o deformar lo conversado; por eso se rotula como no confirmado y es borrable. La politica de
+  retencion (365 dias por defecto) la debe decidir el estudio.
+- La deteccion de secciones es por reglas; formatos de escritos distintos a los habituales pueden quedar sin seccion o con una equivocada.
 - La inyeccion de instrucciones desde texto de documentos es un riesgo mitigado, no eliminado. Con LLM activo, datos de expedientes
   salen hacia el proveedor (ver SECURITY.md).
 - El asistente no modifica datos ni actua ante tribunales: no existen herramientas de escritura.
