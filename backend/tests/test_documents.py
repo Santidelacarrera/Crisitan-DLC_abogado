@@ -234,3 +234,25 @@ def test_search_hits_include_the_section(client):
     with system_session() as db:
         hits = run_tool(db, db.query(User).first(), "search_documents", {"query": "pagare vencido"})["hits"]
     assert hits[0]["section"] == "PRIMER OTROSI: acompana pagare vencido"
+
+
+def test_rechunk_script_adds_sections_to_old_chunks_without_losing_text(client):
+    from sqlalchemy import update
+
+    from app.core.db import system_session
+    from app.modules.documents.models import DocumentChunk
+    from scripts.rechunk_sections import rechunk
+
+    bootstrap(client)
+    login(client)
+    upload(client, make_pdf(["EN LO PRINCIPAL: demanda.\nPRIMER OTROSI: acompana pagare.", "Pagina dos sin encabezado."]))
+    with system_session() as db:
+        before = [(c.page, c.text) for c in db.query(DocumentChunk).order_by(DocumentChunk.page, DocumentChunk.id)]
+        db.execute(update(DocumentChunk).values(section=None))
+        db.commit()
+    assert rechunk(dry_run=True) == 1
+    assert rechunk() == 1 and rechunk() == 0
+    with system_session() as db:
+        after = db.query(DocumentChunk).order_by(DocumentChunk.page, DocumentChunk.id).all()
+    assert [(c.page, c.text) for c in after] == before
+    assert [c.section for c in after] == ["EN LO PRINCIPAL: demanda", "PRIMER OTROSI: acompana pagare", "PRIMER OTROSI: acompana pagare"]
