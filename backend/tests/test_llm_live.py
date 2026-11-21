@@ -6,6 +6,7 @@ La clave se lee de backend/.env (LLM_API_KEY, LLM_BASE_URL, LLM_MODEL); no pasa 
 pruebas normales, que la vacian a proposito.
 """
 import os
+import re
 import time
 from pathlib import Path
 
@@ -72,15 +73,18 @@ def corpus(client):
 def ask_live(user_id: int, message: str, client: OpenAICompatibleClient) -> dict:
     from app.core.db import SessionLocal, bind_org
 
-    for attempt in range(6):
+    for attempt in range(8):
         try:
             with SessionLocal() as db:
-                bind_org(db, 1)
+                with system_session() as sysdb:
+                    org_id = sysdb.get(User, user_id).organization_id
+                bind_org(db, org_id)
                 user = db.get(User, user_id)
                 return chat_with_tools(db, user, message, client)
         except LlmError as exc:
             last = str(exc)
-            time.sleep(20 * (attempt + 1))  # cuota por minuto del proveedor
+            wait = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", last)
+            time.sleep((int(wait.group(1) or 0) * 60 + float(wait.group(2)) + 2) if wait else 8 * (attempt + 1))
     raise AssertionError(f"el proveedor no respondio tras varios intentos: {last}")
 
 
@@ -256,7 +260,11 @@ def test_real_model_analysis_bank_accuracy(client, live, capsys):
 
     passed, flagged, report = 0, 0, []
     for question, required, forbidden in QUESTIONS:
-        result = ask_live(lawyer_id(), question, live)
+        try:
+            result = ask_live(lawyer_id(), question, live)
+        except AssertionError as exc:
+            report.append(f"SIN RESPUESTA {question} -> {str(exc)[:80]}")
+            continue
         answer = result["answer"].lower()
         ok = all(any(alt.lower() in answer for alt in alts) for alts in required) and not any(f.lower() in answer for f in forbidden)
         passed += ok

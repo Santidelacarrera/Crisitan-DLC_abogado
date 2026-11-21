@@ -609,3 +609,24 @@ def test_system_prompt_asks_for_separated_source_blocks_and_section_citations():
 
     for line in ("Segun los documentos del expediente:", "Segun fuentes publicas externas:", "Analisis:", "seccion"):
         assert line in SYSTEM_PROMPT
+
+def test_compare_documents_pairs_figures_between_versions(lawyer, use_llm):
+    client_id = lawyer.post("/api/v1/clients", json={"name": "Transportes Sur SpA"}).json()["id"]
+    case_id = lawyer.post("/api/v1/cases", json={"name": "Flota", "client_id": client_id}).json()["id"]
+    v1 = upload(lawyer, make_pdf(["Cantidad de camiones: 10. Valor total del contrato: $ 80.000.000. Plazo: 12 meses."]), "v1.pdf").json()["id"]
+    v2 = upload(lawyer, make_pdf(["Cantidad de camiones: 12. Valor total del contrato: $ 96.000.000. Plazo: 12 meses. Garantia: 6 meses."]), "v2.pdf").json()["id"]
+    for d in (v1, v2):
+        lawyer.post(f"/api/v1/documents/{d}/approve", json={"case_id": case_id})
+    (result,) = run_tools(lawyer, use_llm, [("compare_documents", {"document_a": v1, "document_b": v2})])
+    changed = {c["label"]: (c["a"]["value"], c["b"]["value"]) for c in result["changed"]}
+    assert changed["valor total del contrato"] == (80000000.0, 96000000.0)
+    assert changed["cantidad de camiones"] == (10.0, 12.0)
+    assert result["unchanged_count"] >= 1 and any("garantia" in f["label"] for f in result["only_in_b"])
+
+
+def test_compare_documents_refuses_missing_or_hidden_documents(lawyer, use_llm):
+    case_id = new_case(lawyer, is_restricted=True)
+    secret = upload(lawyer, make_pdf(["Reservado 1.000.000."]), "r.pdf").json()["id"]
+    lawyer.post(f"/api/v1/documents/{secret}/approve", json={"case_id": case_id})
+    (result,) = run_tools(lawyer, use_llm, [("compare_documents", {"document_a": secret, "document_b": 99999})])
+    assert "error" in result

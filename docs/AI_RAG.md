@@ -74,6 +74,7 @@ Sin `EMBEDDINGS_ENABLED` no hay busqueda semantica: es la configuracion por defe
   - `case_overview`, `case_chronology`, `list_documents`, `count_cases`, `list_events`, `pending_tasks`.
   - `read_document`: lee un documento por paginas (~6000 caracteres por llamada, con `next_page`) y sus campos extraidos.
   - `extract_numbers`: todas las cifras de un documento (montos, porcentajes, cantidades con unidad) y sus fechas, con pagina y contexto.
+  - `compare_documents`: empareja las cifras de dos documentos (versiones de un contrato) por las palabras que las anteceden y devuelve las que cambiaron y las que solo estan en uno; aprobado o pendiente, con los mismos permisos que `read_document`.
   - `calculate`: aritmetica exacta sin `eval`; el modelo no hace cuentas de cabeza.
   - `search_documents`: por palabras (y semantica si esta activa), acotable por `case_id` o `document_id`.
   Cada resultado de documento trae nombre, expediente y estado de validacion. **Los documentos pendientes de validacion tambien se

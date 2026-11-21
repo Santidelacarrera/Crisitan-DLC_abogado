@@ -130,3 +130,20 @@ def normalize_spaces(text: str) -> str:
     """Los modelos separan miles con espacios Unicode ('260 416,67'): se lleva al formato chileno ('260.416,67') para que
     la cifra se lea bien y el verificador la reconozca; el resto de esos espacios pasa a ser un espacio normal."""
     return _ODD_SPACE.sub(" ", _DIGIT_GROUP_SPACE.sub(".", text))
+
+def _label(figure: dict) -> str:
+    before = re.split(r"[.;\d]", figure["context"].split(figure["text"], 1)[0])[-1]
+    return " ".join(re.findall(r"[^\W\d]+", before.lower())[-5:])
+
+
+def compare_figures(a: list[dict], b: list[dict], limit: int = 15) -> dict:
+    """Cifras de dos documentos emparejadas por las palabras que las anteceden ('valor total del contrato')."""
+    index_a = {_label(f): f for f in reversed(a) if _label(f)}
+    index_b = {_label(f): f for f in reversed(b) if _label(f)}
+    brief = lambda f: {"value": f["value"], "text": f["text"], "page": f["page"]}
+    changed = [{"label": k, "a": brief(index_a[k]), "b": brief(index_b[k])}
+               for k in index_a if k in index_b and index_a[k]["value"] != index_b[k]["value"]]
+    same = sum(1 for k in index_a if k in index_b and index_a[k]["value"] == index_b[k]["value"])
+    only_a = [{"label": k, **brief(index_a[k])} for k in index_a if k not in index_b]
+    only_b = [{"label": k, **brief(index_b[k])} for k in index_b if k not in index_a]
+    return {"changed": changed[:limit], "unchanged_count": same, "only_in_a": only_a[:limit], "only_in_b": only_b[:limit]}

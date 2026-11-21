@@ -79,6 +79,10 @@ class StructuredArgs(BaseModel):
 class PublicSearchArgs(BaseModel):
     query: str = Field(min_length=3, max_length=200, description="Norma, institucion o criterio juridico en terminos generales, sin nombres ni datos del caso")
 
+class CompareArgs(BaseModel):
+    document_a: int
+    document_b: int
+
 
 class CalcArgs(BaseModel):
     expression: str = Field(min_length=1, max_length=200, description="Ej: (1250000 + 340000) * 0.19")
@@ -303,6 +307,22 @@ def _public_search(db: Session, user: User, a: PublicSearchArgs) -> dict:
             "results": results, "sources": [{"type": "web", "url": r["url"]} for r in results],
             "note": "Cita el enlace de cada dato y ponlo en el bloque 'Segun fuentes publicas externas:'."}
 
+def _document_pages(db: Session, doc_id: int) -> dict[int, str]:
+    pages: dict[int, str] = {}
+    for page, chunk in db.execute(select(DocumentChunk.page, DocumentChunk.text).where(DocumentChunk.document_id == doc_id)
+                                  .order_by(DocumentChunk.page, DocumentChunk.id)):
+        pages[page] = (pages.get(page, "") + chr(10) + chunk).strip()
+    return pages
+
+
+def _compare(db: Session, user: User, a: CompareArgs) -> dict:
+    docs = [documents_api._get_document(db, user, i) for i in (a.document_a, a.document_b)]
+    names = _case_names(db, {d.case_id for d in docs})
+    figures = [analysis.extract_numbers(_document_pages(db, d.id), limit=500)["figures"] for d in docs]
+    return {"a": _label(docs[0], names), "b": _label(docs[1], names), **analysis.compare_figures(*figures),
+            "sources": [{"type": "document", "id": d.id} for d in docs],
+            "note": "Se emparejan cifras por las palabras que las anteceden; lo que no empareja aparece en only_in_a/only_in_b. Confirma con read_document antes de afirmar un cambio."}
+
 
 def _calculate(db: Session, user: User, a: CalcArgs) -> dict:
     try:
@@ -449,6 +469,8 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("extract_numbers", "Extrae TODAS las cifras de un documento (montos, porcentajes, cantidades con unidad) y sus fechas, cada una con pagina y contexto. Usala para preguntas de valores, totales o cantidades", "cases:read", NumbersArgs, _numbers),
     Tool("extract_structured_data", "Datos estructurados de 1 a 5 documentos a la vez (campos extraidos con su estado, cifras y fechas con pagina). Usala para comparar documentos, armar listados o tablas de datos", "cases:read", StructuredArgs, _structured),
     Tool("search_public_legal_sources", "Busca en fuentes juridicas publicas de Chile (BCN/LeyChile, Poder Judicial, Tribunal Constitucional, Contraloria, Diario Oficial): leyes, articulos, jurisprudencia o criterios. La consulta sale a un buscador externo: escribela en terminos generales, SIN nombres, RUT, roles ni hechos del caso", "cases:read", PublicSearchArgs, _public_search),
+
+    Tool("compare_documents", "Compara las cifras de dos documentos (por ejemplo dos versiones de un contrato): cuales cambiaron, cuales solo estan en uno. Usala para preguntas de diferencias entre versiones", "cases:read", CompareArgs, _compare),
     Tool("calculate", "Calculadora exacta (+ - * / % ** y parentesis). Usala SIEMPRE para sumar, restar, promediar o comparar cifras en vez de calcular de memoria", "cases:read", CalcArgs, _calculate),
     Tool("search_documents", "Busca palabras en el texto de los documentos (aprobados y pendientes de validacion). Puede acotarse con case_id o document_id: HAZLO siempre que la pregunta se refiera a un expediente o documento concreto. Compara palabras, no sinonimos: usa 1 a 3 palabras clave y reintenta con otras si no hay resultados", "cases:read", SearchArgs, _search),
     Tool("recall_previous_work", "Resumenes guardados de conversaciones anteriores del usuario sobre UN expediente (memoria entre sesiones). Usala cuando la pregunta retome trabajo previo ('lo que vimos', 'la vez pasada', 'como quedo'). Son resumenes de IA no confirmados: verifica en los documentos antes de afirmar un dato", "cases:read", CaseArgs, _recall),
