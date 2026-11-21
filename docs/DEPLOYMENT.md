@@ -35,7 +35,7 @@ Antes de recibir datos reales, con el mismo `.env` de produccion: `python -m app
    Guardar `FILE_KEY` aparte de los respaldos: sin ella los documentos cifrados no se pueden leer.
    **Rotacion:** define `FILE_KEY` con la clave nueva y `FILE_KEY_PREVIOUS` con la anterior, haz un respaldo, ejecuta
    `PYTHONPATH=. python scripts/rotate_file_key.py` (acepta `--dry-run`) y, cuando confirme que todo se abre solo con la nueva, quita `FILE_KEY_PREVIOUS`.
-3. **Migraciones**, con el propietario: `alembic upgrade head` y `MIGRATION_DATABASE_URL` apuntando a el.
+3. **Migraciones**, con el propietario: `alembic upgrade head` y `MIGRATION_DATABASE_URL` apuntando a el. La 0016 descarta los vectores (el worker los recalcula) y la 0017 agrega la seccion a los fragmentos: los documentos ya procesados quedan sin seccion hasta reprocesarlos.
 4. **Primer usuario:** `POST /api/v1/auth/bootstrap` solo funciona mientras no exista ninguna organizacion.
    Despues crear la cuenta de la secretaria desde la pantalla Usuarios y activar MFA para el abogado.
 5. **Proxy inverso** con TLS y `COOKIE_SECURE=true`. Fijar `TRUSTED_PROXY_HOPS=1` para que el limite de intentos y la
@@ -72,6 +72,10 @@ Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una
 | `RERANKER_ENABLED` | No | Reordena los candidatos de busqueda (texto y semantica) con un cross-encoder local (false). Requiere `pip install '.[embeddings]'`; descarga ~1,1 GB la primera vez y usa CPU en cada busqueda. Ver `docs/AI_RAG.md` antes de activarlo. |
 | `RERANKER_MODEL` | No | Modelo de reranking de fastembed (`jinaai/jina-reranker-v2-base-multilingual`). |
 | `RERANKER_MIN_SCORE` | No | Relevancia minima para conservar un resultado (vacio: no filtra). Sin calibrar con documentos reales: en el corpus ficticio ningun umbral separa bien parafrasis correctas de resultados ajenos. |
+| `ASSISTANT_EPISODE_RETENTION_DAYS` | No | Dias que se conservan los resumenes de memoria del asistente (365); el worker borra los mas antiguos. Definirlo con la politica de retencion del estudio. |
+| `PUBLIC_SEARCH_ENABLED` | No | Ofrece al asistente la busqueda en fuentes juridicas publicas (false). Las consultas salen a Brave Search: requiere visto bueno legal (Ley 19.628 / 21.719). Sin clave el arranque falla. |
+| `PUBLIC_SEARCH_API_KEY` | Si se activa | Clave de Brave Search API. Secreto: solo en el gestor de secretos, nunca en el repositorio ni en logs. |
+| `PUBLIC_SEARCH_DOMAINS` | No | Dominios permitidos, como lista JSON (`["bcn.cl","pjud.cl"]`). Por defecto BCN/LeyChile, Poder Judicial, Tribunal Constitucional, Contraloria y Diario Oficial; lo que venga de otro dominio se descarta. |
 | `STORAGE_DIR` | No | Carpeta de archivos cifrados (por defecto `storage`). Montar un volumen persistente y respaldarlo. |
 | `MAX_UPLOAD_BYTES` | No | Tamano maximo de carga (25 MB). |
 | `COOKIE_SECURE` | No | `true` en produccion (por defecto `true`). |
