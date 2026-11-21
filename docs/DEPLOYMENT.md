@@ -35,7 +35,7 @@ Antes de recibir datos reales, con el mismo `.env` de produccion: `python -m app
    Guardar `FILE_KEY` aparte de los respaldos: sin ella los documentos cifrados no se pueden leer.
    **Rotacion:** define `FILE_KEY` con la clave nueva y `FILE_KEY_PREVIOUS` con la anterior, haz un respaldo, ejecuta
    `PYTHONPATH=. python scripts/rotate_file_key.py` (acepta `--dry-run`) y, cuando confirme que todo se abre solo con la nueva, quita `FILE_KEY_PREVIOUS`.
-3. **Migraciones**, con el propietario: `alembic upgrade head` y `MIGRATION_DATABASE_URL` apuntando a el. La 0016 descarta los vectores (el worker los recalcula) y la 0017 agrega la seccion a los fragmentos: los documentos ya procesados quedan sin seccion hasta reprocesarlos.
+3. **Migraciones**, con el propietario: `alembic upgrade head` y `MIGRATION_DATABASE_URL` apuntando a el. La 0016 descarta los vectores (el worker los recalcula) y la 0017 agrega la seccion a los fragmentos; para darsela a los documentos ya procesados, sin releer archivos ni rehacer OCR: `PYTHONPATH=. python scripts/rechunk_sections.py` (acepta `--dry-run`).
 4. **Primer usuario:** `POST /api/v1/auth/bootstrap` solo funciona mientras no exista ninguna organizacion.
    Despues crear la cuenta de la secretaria desde la pantalla Usuarios y activar MFA para el abogado.
 5. **Proxy inverso** con TLS y `COOKIE_SECURE=true`. Fijar `TRUSTED_PROXY_HOPS=1` para que el limite de intentos y la

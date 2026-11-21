@@ -35,7 +35,7 @@ son una muestra minima: la mejora es una senal, no una cifra estable.
 - **Secciones**: el texto se corta en los encabezados del escrito (EN LO PRINCIPAL, OTROSI, VISTOS, CONSIDERANDO, SE RESUELVE, CLAUSULA X, PRIMERO:,
   numeros romanos, lineas cortas en mayusculas) y cada fragmento guarda su `section`, vigente en las paginas siguientes hasta el proximo encabezado.
   Un fragmento no cruza un encabezado. Los resultados de `search_documents` traen la seccion y el asistente cita [documento, pagina, seccion].
-  Los documentos procesados antes de la migracion 0017 no tienen seccion hasta reprocesarlos.
+  Los documentos procesados antes de la migracion 0017 la reciben con `scripts/rechunk_sections.py`, que rehace los fragmentos con el texto ya extraido.
 - **Fusion (RRF, k=60)**: `search_documents` toma 25 candidatos por texto completo y 25 por vector y los ordena por la suma de 1/(60 + puesto) en cada
   lista; devuelve 8. Las puntuaciones de texto y de vector no son comparables y sus puestos si. Un fragmento hallado solo por significado sigue marcado
   `semantica`. Medido en el corpus ficticio (`EMBEDDINGS_TESTS=1 pytest tests/test_embeddings.py -s -k assistant_search`): principal 12/12 en el
