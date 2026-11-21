@@ -447,7 +447,7 @@ def test_focus_memory_resolves_references_with_current_permissions(lawyer, use_l
     seen: list[dict] = []
     use_llm(_doc_tool_then(lawyer, d1, ["El valor es $12.500.000."], seen))
     first = ask(lawyer, "valor del contrato de sensores")
-    assert first["focus"] == {"case_ids": [], "document_ids": [d1]}
+    assert first["focus"] == {"case_ids": [sensors], "document_ids": [d1]}
 
     seen.clear()
     r = lawyer.post("/api/v1/assistant/chat", json={"message": "y cuanto sale cada uno", "focus": first["focus"]}).json()

@@ -8,7 +8,8 @@ from sqlalchemy import and_, case, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.modules.assistant import analysis, memory
+from app.modules.assistant import analysis, memory, public_search
+from app.modules.audit import service as audit
 from app.modules.calendar import router as calendar_api
 from app.modules.calendar.models import CalendarEvent, Task
 from app.modules.cases import router as cases_api
@@ -73,6 +74,10 @@ class NumbersArgs(BaseModel):
 class StructuredArgs(BaseModel):
     document_ids: list[int] = Field(min_length=1, max_length=5)
     fields: list[str] = Field(default_factory=list, max_length=20, description="Solo estos campos extraidos (vacio: todos)")
+
+
+class PublicSearchArgs(BaseModel):
+    query: str = Field(min_length=3, max_length=200, description="Norma, institucion o criterio juridico en terminos generales, sin nombres ni datos del caso")
 
 
 class CalcArgs(BaseModel):
@@ -282,6 +287,23 @@ def _structured(db: Session, user: User, a: StructuredArgs) -> dict:
             "note": "Los campos con estado 'propuesta' no estan confirmados por el abogado: dilo si los usas."}
 
 
+def _public_search(db: Session, user: User, a: PublicSearchArgs) -> dict:
+    try:
+        public_search.check_query(db, a.query)
+    except public_search.PublicSearchRefused as exc:
+        audit.record(db, "assistant.public_search_refused", org_id=user.organization_id, actor_id=user.id, detail={"chars": len(a.query)})
+        return {"error": str(exc), "sources": []}
+    try:
+        results = public_search.search(a.query)
+    except Exception as exc:
+        return {"error": f"Fuente externa no disponible ({type(exc).__name__}).", "sources": []}
+    audit.record(db, "assistant.public_search", org_id=user.organization_id, actor_id=user.id,
+                 detail={"query": a.query, "results": len(results)})
+    return {"origin": "fuente publica externa: no es documento del expediente ni esta verificada por el abogado",
+            "results": results, "sources": [{"type": "web", "url": r["url"]} for r in results],
+            "note": "Cita el enlace de cada dato y ponlo en el bloque 'Segun fuentes publicas externas:'."}
+
+
 def _calculate(db: Session, user: User, a: CalcArgs) -> dict:
     try:
         value = analysis.calculate(a.expression)
@@ -426,6 +448,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("read_document", "Lee el texto de un documento por paginas (hasta ~6000 caracteres por llamada; si hay mas, indica next_page) y sus campos extraidos. Usala para analizar un documento completo, no solo un fragmento", "cases:read", ReadDocumentArgs, _read_document),
     Tool("extract_numbers", "Extrae TODAS las cifras de un documento (montos, porcentajes, cantidades con unidad) y sus fechas, cada una con pagina y contexto. Usala para preguntas de valores, totales o cantidades", "cases:read", NumbersArgs, _numbers),
     Tool("extract_structured_data", "Datos estructurados de 1 a 5 documentos a la vez (campos extraidos con su estado, cifras y fechas con pagina). Usala para comparar documentos, armar listados o tablas de datos", "cases:read", StructuredArgs, _structured),
+    Tool("search_public_legal_sources", "Busca en fuentes juridicas publicas de Chile (BCN/LeyChile, Poder Judicial, Tribunal Constitucional, Contraloria, Diario Oficial): leyes, articulos, jurisprudencia o criterios. La consulta sale a un buscador externo: escribela en terminos generales, SIN nombres, RUT, roles ni hechos del caso", "cases:read", PublicSearchArgs, _public_search),
     Tool("calculate", "Calculadora exacta (+ - * / % ** y parentesis). Usala SIEMPRE para sumar, restar, promediar o comparar cifras en vez de calcular de memoria", "cases:read", CalcArgs, _calculate),
     Tool("search_documents", "Busca palabras en el texto de los documentos (aprobados y pendientes de validacion). Puede acotarse con case_id o document_id: HAZLO siempre que la pregunta se refiera a un expediente o documento concreto. Compara palabras, no sinonimos: usa 1 a 3 palabras clave y reintenta con otras si no hay resultados", "cases:read", SearchArgs, _search),
     Tool("recall_previous_work", "Resumenes guardados de conversaciones anteriores del usuario sobre UN expediente (memoria entre sesiones). Usala cuando la pregunta retome trabajo previo ('lo que vimos', 'la vez pasada', 'como quedo'). Son resumenes de IA no confirmados: verifica en los documentos antes de afirmar un dato", "cases:read", CaseArgs, _recall),
@@ -437,12 +460,13 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
 
 
 def available_tools(user: User) -> list[Tool]:
-    return [t for t in TOOLS.values() if t.permission in user.permission_codes]
+    return [t for t in TOOLS.values() if t.permission in user.permission_codes
+            and (t.name != "search_public_legal_sources" or public_search.enabled())]
 
 
 def run_tool(db: Session, user: User, name: str, raw_args: dict) -> dict:
     tool = TOOLS.get(name)
-    if tool is None or tool.permission not in user.permission_codes:
+    if tool is None or tool not in available_tools(user):
         raise ToolDenied(name)
     return tool.run(db, user, tool.args.model_validate(raw_args))
 
