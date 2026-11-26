@@ -5,6 +5,7 @@ ALL_PERMISSIONS = [
     "judicial:query",
     "clients:read",
     "clients:write",
+    "clients:export",
     "cases:read",
     "cases:write",
     "cases:approve",
