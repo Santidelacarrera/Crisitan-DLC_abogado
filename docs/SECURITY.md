@@ -56,6 +56,24 @@ El modelo corre localmente y ningun texto sale del servidor. Los vectores se gua
 - Limite: RLS protege contra consultas que olviden su filtro; no sustituye los permisos por rol ni por expediente, que siguen en la aplicacion. Un administrador de la base de datos (o el propietario del esquema) sigue viendo todo.
 - Verificado con pruebas contra PostgreSQL real, con el esquema creado por las migraciones y la aplicacion conectada como `orbit_app`.
 
+## Texto extraido en la base (decision 2026-11-26: no cifrarlo en la aplicacion por ahora)
+
+Quedan en claro en PostgreSQL: el texto de los fragmentos (`document_chunks.text`), su indice de busqueda (`tsv`) y sus vectores,
+los valores extraidos, los resumenes de la memoria del asistente y las preguntas y respuestas valoradas. Los archivos originales si
+van cifrados (Fernet) y los respaldos van cifrados con GPG.
+
+Opciones evaluadas:
+- **Cifrar el texto en la aplicacion y conservar `tsv`:** no protege mucho; `tsv` guarda las palabras del documento (lexemas) y los
+  vectores permiten aproximar el contenido. Cifrar tambien `tsv` y los vectores elimina la busqueda, que es el uso principal.
+- **Indices ciegos (HMAC por palabra):** solo sirven para coincidencia exacta; pierden raices, frases, ranking y busqueda semantica.
+- **Cifrado del volumen o del servicio de base de datos (LUKS, cifrado en reposo del proveedor):** protege discos, instantaneas y
+  copias robadas sin cambiar la aplicacion; no protege de quien tenga acceso a la base en ejecucion.
+
+Decision: exigir cifrado del volumen de la base y de sus respaldos en el despliegue (`python -m app.preflight` no puede comprobarlo:
+lo verifica el operador) y mantener el acceso a la base restringido al rol de la aplicacion con RLS. Reabrir si la revision legal o
+la auditoria piden proteccion frente a administradores de la base: entonces la alternativa es PostgreSQL con TDE o un servicio
+gestionado con claves del cliente (BYOK), no cifrado casero en la aplicacion.
+
 ## Dependencias
 
 El CI corre `pip-audit` (backend) y `npm audit --omit=dev` con corte en severidad alta (frontend). Estado al 2026-11-26: 0 vulnerabilidades en dependencias de produccion tras subir a Next 16.4.6 (cerro el `postcss` anidado de Next 15). Las alertas de vitest/vite/esbuild afectan solo al entorno de desarrollo.
