@@ -630,3 +630,11 @@ def test_compare_documents_refuses_missing_or_hidden_documents(lawyer, use_llm):
     lawyer.post(f"/api/v1/documents/{secret}/approve", json={"case_id": case_id})
     (result,) = run_tools(lawyer, use_llm, [("compare_documents", {"document_a": secret, "document_b": 99999})])
     assert "error" in result
+
+
+@pytest.mark.parametrize("expression", ["0**-1", "9e999999 * 10", "9e999999 - 9e999999"])
+def test_calculator_refuses_non_finite_results(expression):
+    from app.modules.assistant.analysis import CalcError, calculate
+
+    with pytest.raises(CalcError):
+        calculate(expression)

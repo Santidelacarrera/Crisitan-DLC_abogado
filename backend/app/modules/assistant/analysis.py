@@ -18,9 +18,13 @@ def calculate(expression: str) -> Decimal:
         raise CalcError("expresion demasiado larga")
     try:
         tree = ast.parse(expression.replace(",", ".").replace("^", "**").strip(), mode="eval")
-        return _eval(tree.body)
+        result = _eval(tree.body)
     except (SyntaxError, DivisionByZero, InvalidOperation, RecursionError) as exc:
         raise CalcError("expresion invalida") from exc
+    # 0**-1 o un desborde dan Infinity sin excepcion: no es una cifra que se pueda citar.
+    if not result.is_finite():
+        raise CalcError("el resultado no es un numero finito")
+    return result
 
 
 def _eval(node: ast.AST) -> Decimal:
