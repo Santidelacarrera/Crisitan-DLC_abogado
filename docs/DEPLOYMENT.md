@@ -124,6 +124,11 @@ Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una
   La purga ocurre solo despues de crear y verificar el respaldo nuevo y solo toca archivos con el patron de respaldos.
   Copiarlo fuera del servidor (por ejemplo `rclone sync /var/backups/orbit remoto:orbit`; no probado aqui) y verificar la restauracion con `verify-restore.sh` periodicamente.
 - **Alertas:** `promtool check config` y `promtool test rules infra/monitoring/alerts.test.yml` validan la configuracion y simulan cada alerta.
+- **Archivar auditoria:** `PYTHONPATH=. python scripts/archive_audit.py --before AAAA-MM-DD --out /ruta/segura` (con
+  `MIGRATION_DATABASE_URL`; acepta `--dry-run`) exporta las filas anteriores al corte a un archivo cifrado con `FILE_KEY`, lo relee
+  y solo entonces las borra, dejando `audit.archived` con cantidad y sha256. Exige un corte de al menos 365 dias; el plazo real lo
+  decide el estudio. `--restore <archivo>` las devuelve sin duplicar. El archivo pasa a ser la unica copia una vez que los respaldos
+  antiguos se purgan: guardarlo fuera del servidor junto con la clave.
 - **Actualizar:** construir imagenes nuevas, correr `alembic upgrade head` con el propietario y reiniciar API y worker.
 
 ## Antes de usarlo con datos reales

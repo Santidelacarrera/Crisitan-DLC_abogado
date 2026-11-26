@@ -35,7 +35,7 @@ sirven para comparar antes y despues y para ver el orden de magnitud, no como ga
 
 - **Escrituras:** una primera corrida dio p95 de 1,1-1,5 s y la documente como problema. Investigado despues: el disco no es el cuello (`pgbench`: commits de 1,5 ms con un cliente y 4,7 ms con 20 en paralelo), con solo escrituras el p95 es de 300 ms con 20 usuarios y 65 ms con 4, y al repetir la mezcla completa las escrituras quedaron en 360-400 ms, como las lecturas. El tail de 1 s no se reprodujo y se atribuye a ruido de la primera corrida (maquina compartida con el generador de carga). **Entre corridas hay una variacion de hasta 2x**: tomar las cifras como orden de magnitud.
 - **Saturacion:** con mas usuarios concurrentes que procesos las peticiones hacen cola y la latencia sube de forma pareja en lecturas y escrituras (60 usuarios sobre 4 procesos: 117 peticiones/s): conviene mas procesos o cachear el panel antes de crecer.
-- Sin particionado ni archivado de `audit_logs`; con millones de filas habria que archivar. La busqueda de expedientes por texto (`ILIKE '%...%'`) recorre la tabla: 11 ms con 20.000 expedientes, y un indice trigram solo se justificaria con muchos mas.
+- Sin particionado de `audit_logs`; con millones de filas se archivan las antiguas con `scripts/archive_audit.py` (ver DEPLOYMENT.md). El particionado no se hizo: con los indices actuales 500.000 filas no lo justifican. La busqueda de expedientes por texto (`ILIKE '%...%'`) recorre la tabla: 11 ms con 20.000 expedientes, y un indice trigram solo se justificaria con muchos mas.
 
 ## Volumen alto (`SCALE=1 bash infra/loadtest/run.sh 4 20 20`)
 
