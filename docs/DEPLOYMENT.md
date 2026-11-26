@@ -110,6 +110,7 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
 | `NOTIFY_EMAIL` | No | Con SMTP configurado, el worker envia a cada usuario un correo con la cantidad de notificaciones sin leer (sin titulos ni datos de expedientes). Cada usuario puede desactivarlo en Mi cuenta. |
 | `RESET_TOKEN_MINUTES` | No | Vigencia del enlace de recuperacion (30). |
 | `OCR_LANG` | No | Idioma de Tesseract (`spa`). |
+| `OCR_MAX_PAGES` | No | Paginas escaneadas que se pasan por OCR en un documento (200); las siguientes quedan informadas en el documento. Evita que un escaneo enorme detenga la cola. |
 | `DB_POOL_SIZE` | No | Conexiones permanentes a la base por proceso (10). |
 | `DB_MAX_OVERFLOW` | No | Conexiones extra temporales por proceso (20). Con N procesos, el maximo total es N x (pool + overflow): debe quedar bajo `max_connections` de PostgreSQL. |
 | `MAX_PROCESSING_ATTEMPTS` | No | Intentos de procesamiento por documento antes de marcarlo `failed` (4). Entre intentos se espera `RETRY_BASE_SECONDS` x 2^n. Un documento fallido puede reintentarse a mano desde su pantalla. Requiere el worker. |

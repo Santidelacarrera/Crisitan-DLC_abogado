@@ -128,6 +128,8 @@ def _ocr_detail(result: ocr.OcrResult) -> str:
         parts.append("orientacion corregida en paginas " + ", ".join(f"{p} ({deg} grados)" for p, deg in sorted(result.rotated.items())))
     if result.unreadable:
         parts.append(f"sin texto legible en paginas {result.unreadable}: conviene volver a escanear")
+    if result.skipped:
+        parts.append(f"{len(result.skipped)} paginas sin OCR por superar OCR_MAX_PAGES (desde la {result.skipped[0]}): dividir el documento")
     if result.low_quality:
         parts.append(f"calidad baja en paginas {result.low_quality}: lectura poco fiable, conviene un mejor escaneo")
     return "; ".join(parts)[:300]
