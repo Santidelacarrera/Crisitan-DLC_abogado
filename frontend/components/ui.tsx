@@ -50,6 +50,7 @@ const GENERIC_ERRORS: Record<string, string> = {
   csrf_failed: "La sesion cambio en otra pestana: recarga la pagina e intenta de nuevo.",
   not_authenticated: "Tu sesion vencio: vuelve a ingresar.",
   rate_limited: "Demasiados intentos: espera un minuto.",
+  mfa_setup_required: "Activa la verificacion en dos pasos en Mi cuenta para continuar.",
   "Internal Server Error": "Error del servidor: intenta de nuevo; si se repite, avisa al administrador.",
 };
 

@@ -29,6 +29,10 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   if (res.status === 401 && data?.detail === "not_authenticated" && !PUBLIC_PAGES.includes(window.location.pathname)) {
     window.location.assign("/login");
   }
+  // Politica MFA_REQUIRED: sin verificacion en dos pasos solo se puede usar el perfil para activarla.
+  if (res.status === 403 && data?.detail === "mfa_setup_required" && window.location.pathname !== "/profile") {
+    window.location.assign("/profile?mfa=required");
+  }
   if (!res.ok) throw new ApiError(res.status, data?.detail ?? res.statusText);
   return data as T;
 }
