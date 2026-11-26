@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { api, errorText } from "@/lib/api";
+import { readableError } from "@/components/ui";
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState("");
@@ -32,7 +33,7 @@ export default function ForgotPassword() {
               Correo
               <input className="input mt-1" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
             </label>
-            {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+            {error && <p role="alert" className="text-sm text-red-700">{readableError(error)}</p>}
             <button className="btn w-full">Enviar enlace</button>
           </>
         )}

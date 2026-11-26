@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
+import { readableError } from "@/components/ui";
 
 export default function ResetPassword() {
   const [token, setToken] = useState("");
@@ -37,7 +38,7 @@ export default function ResetPassword() {
               Nueva contrasena (minimo 12 caracteres)
               <input className="input mt-1" type="password" autoComplete="new-password" required minLength={12} value={password} onChange={(e) => setPassword(e.target.value)} />
             </label>
-            {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+            {error && <p role="alert" className="text-sm text-red-700">{readableError(error)}</p>}
             <button className="btn w-full" disabled={!token}>Guardar</button>
           </>
         )}

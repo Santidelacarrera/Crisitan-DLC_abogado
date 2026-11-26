@@ -46,8 +46,33 @@ describe("api", () => {
     expect(errorText(error)).toBe("csrf_failed");
   });
 
+  it("con la sesion vencida vuelve al ingreso, salvo en las paginas publicas", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { pathname: "/cases", assign });
+    mockFetch(401, { detail: "not_authenticated" });
+    await api("/cases").catch(() => null);
+    expect(assign).toHaveBeenCalledWith("/login");
+
+    assign.mockClear();
+    vi.stubGlobal("location", { pathname: "/login", assign });
+    mockFetch(401, { detail: "not_authenticated" });
+    await api("/auth/me").catch(() => null);
+    mockFetch(401, { detail: "invalid_credentials" });
+    await api("/auth/login", { method: "POST" }).catch(() => null);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("devuelve undefined en 204", async () => {
     mockFetch(204, null);
     expect(await api("/auth/logout", { method: "POST" })).toBeUndefined();
+  });
+});
+
+describe("readableError", () => {
+  it("traduce codigos genericos y listas de validacion, y deja intacto un mensaje ya traducido", async () => {
+    const { readableError } = await import("@/components/ui");
+    expect(readableError("forbidden")).toBe("No tienes permiso para esta accion.");
+    expect(readableError('[{"loc":["body","name"],"msg":"Field required"}]')).toContain("datos invalidos");
+    expect(readableError("RUT invalido.")).toBe("RUT invalido.");
   });
 });
