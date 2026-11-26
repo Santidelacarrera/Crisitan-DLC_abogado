@@ -57,4 +57,4 @@ El modelo corre localmente y ningun texto sale del servidor. Los vectores se gua
 
 ## Dependencias
 
-El CI corre `pip-audit` (backend) y `npm audit --omit=dev` con corte en severidad critica (frontend). Estado al 2026-11-18: sin criticas. Queda un `postcss` anidado dentro de Next 15 (aviso alto: salida de CSS y mapas de origen) que solo se corrige con Next 16, un cambio mayor aun no evaluado; Next lo usa para compilar el CSS propio del proyecto en la construccion, no procesa entradas de usuarios. Las alertas de vitest/vite/esbuild afectan solo al entorno de desarrollo.
+El CI corre `pip-audit` (backend) y `npm audit --omit=dev` con corte en severidad alta (frontend). Estado al 2026-11-26: 0 vulnerabilidades en dependencias de produccion tras subir a Next 16.4.6 (cerro el `postcss` anidado de Next 15). Las alertas de vitest/vite/esbuild afectan solo al entorno de desarrollo.
