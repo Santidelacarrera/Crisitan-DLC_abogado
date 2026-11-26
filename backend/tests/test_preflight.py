@@ -87,3 +87,18 @@ def test_exit_code_reflects_failures_and_strict_warnings(production_like, monkey
     monkeypatch.setattr(settings, "cookie_secure", False)
     assert preflight.main() == 1
     assert "FALLO" in capsys.readouterr().out
+
+
+def test_secrets_are_read_from_files_and_an_environment_variable_wins(monkeypatch, tmp_path):
+    from app.core.config import Settings
+
+    key = Fernet.generate_key().decode()
+    (tmp_path / "file_key").write_text(key + "\n")
+    (tmp_path / "secret_key").write_text("s" * 40 + "\n")
+    monkeypatch.delenv("FILE_KEY")
+    monkeypatch.delenv("SECRET_KEY")
+    from_files = Settings(_secrets_dir=tmp_path, _env_file=None)
+    assert from_files.file_key == key and from_files.secret_key == "s" * 40
+
+    monkeypatch.setenv("SECRET_KEY", "e" * 40)
+    assert Settings(_secrets_dir=tmp_path, _env_file=None).secret_key == "e" * 40

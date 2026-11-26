@@ -1,12 +1,18 @@
+import os
 from typing import Literal
 
 from cryptography.fernet import Fernet
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+SECRETS_DIR = os.environ.get("SECRETS_DIR", "/run/secrets")
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # Docker/Kubernetes secrets: un archivo por variable (secret_key, file_key...) en SECRETS_DIR; una variable de entorno
+    # con el mismo nombre tiene prioridad. Asi las claves no quedan en `docker inspect` ni en el entorno del proceso.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore",
+                                      secrets_dir=SECRETS_DIR if os.path.isdir(SECRETS_DIR) else None)
 
     database_url: str = "postgresql+psycopg://orbit_app:orbit_app_dev@localhost:5433/orbit"
     migration_database_url: str | None = None
