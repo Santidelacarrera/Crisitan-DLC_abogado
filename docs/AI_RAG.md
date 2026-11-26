@@ -180,7 +180,11 @@ Primera medicion real (`gpt-oss-20b` en Groq, `LLM_LIVE_MODEL=openai/gpt-oss-20b
 - 2 eran de formato: el modelo separa miles con espacios Unicode finos ("260 416,67", "2 %"); ademas el verificador partia esas cifras y marcaba como no verificadas cifras correctas. Corregido con `analysis.normalize_spaces` (formato chileno "260.416,67").
 - 1 respuesta llego vacia al usuario. Ahora una respuesta vacia recibe un reintento y, si persiste, un mensaje explicito.
 - 1 fallo de razonamiento: con "version 2" el modelo no encontro `flota_v2.pdf` porque `find_cases` solo daba la cantidad de documentos. Ahora, con 3 o menos expedientes candidatos, lista sus documentos (nombre, id, validacion).
-**Pendiente:** la segunda ejecucion tras estas correcciones no termino por la cuota diaria del proveedor gratuito (cada pregunta consume ~18 000 tokens). Repetir con `LLM_LIVE_TEST=1 LLM_LIVE_MODEL=openai/gpt-oss-20b pytest tests/test_llm_live.py -s -k analysis_bank` y registrar aqui.
+Segunda medicion (2026-11-26, `gpt-oss-20b`, 25 min por la cuota del proveedor): **7 de 11**. De los 4 fallos, 2 son preguntas de aclaracion
+("garantia" y "multa" del contrato: el modelo pregunta a cual de dos documentos se refiere, sin inventar), 1 es una pregunta de seguimiento
+sin contexto ("cada oficina": pide el expediente) y **1 es un error real**: presento la suma de las etapas del anexo ($ 7.500.000) como
+"valor total del contrato", cuando el contrato estaba pendiente y sin expediente asignado. No se ajusto el prompt a estas 11 preguntas
+ficticias (seria sobreajustar el banco): es la razon concreta para no activar el modo LLM sin validarlo con documentos reales.
 
 ## Extraccion con LLM (medida con el modelo real)
 
