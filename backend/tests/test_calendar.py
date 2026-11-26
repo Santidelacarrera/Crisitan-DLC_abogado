@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -57,6 +58,8 @@ def test_events_from_document_only_use_confirmed_dates(lawyer):
     lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
     created = lawyer.post(f"/api/v1/documents/{doc_id}/suggest-events").json()
     assert len(created) == 1 and created[0]["status"] == "suggested" and created[0]["case_id"] == case_id
+    starts = datetime.fromisoformat(created[0]["starts_at"]).astimezone(ZoneInfo("America/Santiago"))
+    assert (starts.hour, starts.minute) == (0, 0) and starts.date().isoformat() == ext["value"]
     assert lawyer.post(f"/api/v1/documents/{doc_id}/suggest-events").json() == []
 
 

@@ -1,4 +1,5 @@
 from datetime import date, datetime, time, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -157,7 +158,8 @@ def suggest_events_from_document(document_id: int, user: User = Depends(require(
     created = []
     for ext in dates:
         day = date.fromisoformat(ext.value)
-        start = datetime.combine(day, time.min, tzinfo=timezone.utc)
+        # Medianoche en Chile, no en UTC: 00:00 UTC es la noche anterior en Santiago y la audiencia aparecia un dia antes.
+        start = datetime.combine(day, time.min, tzinfo=ZoneInfo("America/Santiago"))
         exists = db.scalar(select(CalendarEvent.id).where(
             CalendarEvent.source_document_id == doc.id, CalendarEvent.starts_at == start))
         if exists:
