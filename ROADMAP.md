@@ -9,9 +9,9 @@ existia): corregido.
 
 | Capa | Resultado | Notas |
 |---|---|---|
-| Backend (pytest) | 307 pasan, 20 omitidas (antes de agregar MFA obligatorio) | Las omitidas necesitan algo externo y se corrieron aparte, abajo. La clave del LLM (`LLM_LIVE_TEST=1`) es la unica que consume cuota. |
+| Backend (pytest) | 313 pasan, 20 omitidas | Las omitidas necesitan algo externo y se corrieron aparte, abajo. La clave del LLM (`LLM_LIVE_TEST=1`) es la unica que consume cuota. |
 | Servicios reales | Redis 4/4; embeddings mpnet 13/13 y reranker 2/2; contenedor con Tesseract 5.5 y ClamAV real 37/37 (OCR, antivirus, documentos, versiones) | Ejecutadas por separado: comparten la base `orbit_test` y no pueden correr a la vez. |
-| Frontend unitarias (Vitest) | 17 pasan | API, ingreso con MFA, rangos del calendario, formulario de expediente. |
+| Frontend unitarias (Vitest) | 20 pasan | API (sesion vencida, MFA exigido), ingreso con MFA, rangos del calendario, formulario de expediente. |
 | Frontend E2E (Playwright + Chrome) | 8 de 8 | Cabeceras anti-enmarcado, ingreso, flujo completo del abogado, calendario, MFA con codigos de respaldo, restricciones de la secretaria, tablet y sin desborde a 375 px. Corre contra el build de produccion. |
 | Dependencias | `npm audit --omit=dev`: 0; `pip-audit`: 0 | Next 16.4.6 cerro el `postcss` anidado de Next 15. |
 
@@ -19,6 +19,18 @@ existia): corregido.
 
 ## Corregido en la revision del 2026-11-26
 
+Encontrado al levantar el Compose de produccion completo en local (ver `docs/DEPLOYMENT.md`, "Ensayo de despliegue"):
+- **Ninguna carga de documento habria funcionado en produccion:** el volumen de archivos no era escribible por el usuario de la API.
+- **El respaldo diario omitia los documentos** (viven en un volumen Docker) y, sin `COMPOSE_FILE`, respaldaba la base de desarrollo.
+- **Las alertas nunca se enviaban** (Prometheus sin Alertmanager; Alertmanager no arrancaba sin su archivo de clave SMTP) y no habia alerta de disco lleno.
+- `/api/metrics` quedaba publicado a traves de Caddy; los logs de Docker crecian sin limite; los pools de conexiones podian superar las 100 de PostgreSQL.
+
+Encontrado en la revision de codigo:
+- 22 rutas respondian 500 con ids fuera de rango, `limit` negativo o bytes NUL: ahora 422, con una prueba que recorre todas las rutas.
+- Cerrar sesion solo borraba la cookie: un token copiado seguia valido 8 horas. Ahora se revoca en el servidor.
+- Las audiencias sugeridas desde documentos aparecian un dia antes (medianoche UTC en vez de Chile).
+- Un escaneo de cientos de paginas podia detener la cola del worker por horas; una pagina gigante podia agotar la memoria: tope `OCR_MAX_PAGES` y limite de render.
+- Nuevo: `MFA_REQUIRED` (activo en produccion) y exportacion de datos de un cliente para solicitudes de acceso y portabilidad (Ley 21.719).
 - La ficha de un documento recien subido quedaba en "uploaded" hasta recargar la pagina (el E2E fallaba de forma intermitente por esto): ahora se actualiza mientras se procesa.
 - Las paginas del frontend no enviaban cabeceras contra el enmarcado (clickjacking); la API si.
 - La calculadora del asistente devolvia "Infinity" como cifra citable (`0**-1`, desbordes).
@@ -53,7 +65,7 @@ existia): corregido.
 **Tuyo (datos, decisiones, cuentas)**
 1. Regularizar la facturacion de GitHub para que el CI vuelva a ejecutarse.
 2. Escaneos reales de prueba (pueden ir anonimizados) para validar el OCR y las extracciones fuera del laboratorio.
-3. Decidir, con asesoria legal, si el modo LLM, la extraccion con LLM y la busqueda en fuentes publicas pueden usarse con datos de clientes; el plazo de retencion de la memoria del asistente y de la auditoria. Hoy estan apagados.
+3. Decidir, con asesoria legal, si el modo LLM, la extraccion con LLM y la busqueda en fuentes publicas pueden usarse con datos de clientes; el plazo de retencion de la memoria del asistente y de la auditoria; y como atender solicitudes de supresion de datos (el acceso y la portabilidad ya existen). Hoy el LLM y la busqueda publica estan apagados.
 4. Revocar la clave de Groq compartida en el chat y crear otra.
 5. Enviar (tras revisarla) la solicitud a la Corporacion Administrativa; si se considera un proveedor tercero, enviarle las preguntas de `docs/JUDICIAL_INTEGRATION.md`.
 6. Revision legal con `docs/legal/` y una auditoria de seguridad independiente.
