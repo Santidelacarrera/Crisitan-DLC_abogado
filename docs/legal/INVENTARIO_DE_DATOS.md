@@ -49,7 +49,10 @@ MFA, bloqueo por intentos, auditoria, respaldos cifrados con restauracion verifi
 2. ¿Basta el mandato con el cliente como base de licitud para procesar sus documentos con herramientas de IA, o se requiere consentimiento especifico?
 3. ¿Se pueden enviar datos de clientes a un proveedor de IA fuera de Chile? ¿Con que contrato y garantias (Ley 21.719, transferencias internacionales)?
 4. Plazos de retencion y eliminacion: hoy no hay politica ni borrado automatico (solo archivado manual de expedientes).
-5. Derechos de acceso, rectificacion, supresion y portabilidad: no hay un flujo implementado para atender solicitudes de titulares.
+5. Derechos de acceso, rectificacion, supresion y portabilidad: acceso y portabilidad con `GET /clients/{id}/export` (boton "Exportar datos",
+   solo abogado, auditado): datos del cliente, expedientes, partes, movimientos, eventos, tareas, documentos y extracciones en JSON; excluye
+   notas privadas, memoria del asistente y auditoria. Rectificacion: edicion normal. **Supresion: sin flujo**, porque depende de los plazos
+   de conservacion y del secreto profesional, que debe definir la revision legal.
 6. Datos de menores y causas reservadas: ¿requieren controles adicionales?
 7. Registro de actividades de tratamiento y evaluacion de impacto: este inventario es un punto de partida, no los sustituye.
 8. Notificacion de incidentes: no existe un procedimiento escrito (ver `RIESGOS.md`).

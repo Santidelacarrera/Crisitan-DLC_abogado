@@ -144,3 +144,20 @@ def test_access_listing_and_revocation(lawyer):
     assert lawyer.delete(f"/api/v1/cases/{case_id}/access/{sec_id}").status_code == 204
     assert sec.get(f"/api/v1/cases/{case_id}").status_code == 404
     assert lawyer.get(f"/api/v1/cases/{case_id}/access").json() == []
+
+
+def test_client_export_for_access_requests(lawyer):
+    cid = make_client(lawyer, rut="11.111.111-1")
+    other = make_client(lawyer, name="Otro Cliente")
+    case = lawyer.post("/api/v1/cases", json={"name": "Caso Export", "client_id": cid, "rol": "C-9-2026"}).json()
+    lawyer.post("/api/v1/cases", json={"name": "Caso Ajeno", "client_id": other})
+    lawyer.post(f"/api/v1/cases/{case['id']}/notes", json={"body": "estrategia reservada"})
+
+    export = lawyer.get(f"/api/v1/clients/{cid}/export")
+    assert export.status_code == 200
+    data = export.json()
+    assert data["client"]["rut"] == "11111111-1" and "organization_id" not in data["client"]
+    assert [c["name"] for c in data["cases"]] == ["Caso Export"]
+    assert "estrategia reservada" not in export.text and data["excluded"]
+    assert lawyer.get("/api/v1/audit", params={"entity": "client"}).text.count("client.exported") == 1
+    assert secretary(lawyer).get(f"/api/v1/clients/{cid}/export").status_code == 403

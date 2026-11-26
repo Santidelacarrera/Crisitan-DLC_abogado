@@ -49,6 +49,7 @@ ademas del aislamiento por organizacion y, cuando corresponde, por expediente.
 | POST | `/api/v1/clients` | `clients:write` |
 | GET | `/api/v1/clients/{client_id}` | `clients:read` |
 | PATCH | `/api/v1/clients/{client_id}` | `clients:write` |
+| GET | `/api/v1/clients/{client_id}/export` | `clients:export` |
 | GET | `/api/v1/counterparties` | `clients:read` |
 | POST | `/api/v1/counterparties` | `clients:write` |
 | GET | `/api/v1/courts` | `cases:read` |

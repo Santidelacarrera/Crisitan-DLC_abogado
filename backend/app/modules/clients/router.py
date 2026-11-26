@@ -1,13 +1,18 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.rut import normalize_rut
 from app.modules.audit import service as audit
+from app.modules.calendar.models import CalendarEvent, Task
+from app.modules.cases.models import CaseMovement, CaseParty, LegalCase
+from app.modules.cases.router import visible_cases
 from app.modules.clients.models import Client, Counterparty
+from app.modules.documents.models import Document, DocumentExtraction
 from app.modules.identity.deps import require
 from app.modules.identity.models import User
 
@@ -151,3 +156,40 @@ def create_counterparty(
                  entity="counterparty", entity_id=cp.id)
     db.commit()
     return cp
+
+
+INTERNAL_COLUMNS = {"organization_id", "storage_key"}
+EXCLUDED_FROM_EXPORT = [
+    "notas privadas del abogado (trabajo profesional protegido por el secreto profesional)",
+    "memoria del asistente de IA",
+    "registro de auditoria",
+    "contenido de los archivos: se descargan aparte con GET /documents/{id}/file",
+]
+
+
+def _row(obj) -> dict:
+    return {c.key: getattr(obj, c.key) for c in inspect(obj).mapper.column_attrs if c.key not in INTERNAL_COLUMNS}
+
+
+@router.get("/clients/{client_id}/export")
+def export_client(client_id: int, user: User = Depends(require("clients:export")), db: Session = Depends(get_db)):
+    """Datos del cliente y de sus expedientes para atender una solicitud de acceso o portabilidad (Ley 21.719)."""
+    client = _get_client(db, user, client_id)
+    cases = db.scalars(select(LegalCase).where(LegalCase.client_id == client.id, visible_cases(user))
+                       .order_by(LegalCase.id)).all()
+    out = []
+    for case in cases:
+        documents = db.scalars(select(Document).where(Document.case_id == case.id).order_by(Document.id)).all()
+        out.append({
+            **_row(case),
+            "parties": [_row(p) for p in db.scalars(select(CaseParty).where(CaseParty.case_id == case.id))],
+            "movements": [_row(m) for m in db.scalars(select(CaseMovement).where(CaseMovement.case_id == case.id))],
+            "events": [_row(e) for e in db.scalars(select(CalendarEvent).where(CalendarEvent.case_id == case.id))],
+            "tasks": [_row(t) for t in db.scalars(select(Task).where(Task.case_id == case.id))],
+            "documents": [{**_row(d), "extractions": [_row(e) for e in db.scalars(
+                select(DocumentExtraction).where(DocumentExtraction.document_id == d.id))]} for d in documents],
+        })
+    audit.record(db, "client.exported", org_id=user.organization_id, actor_id=user.id,
+                 entity="client", entity_id=client.id, detail={"cases": len(out)})
+    db.commit()
+    return jsonable_encoder({"client": _row(client), "cases": out, "excluded": EXCLUDED_FROM_EXPORT})
