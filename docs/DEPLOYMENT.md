@@ -55,8 +55,15 @@ orbit.ejemplo.cl {
 
 Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una variable sin documentarla aqui.
 
+Los secretos tambien pueden venir de archivos (Docker o Kubernetes secrets): uno por variable, con el nombre en minusculas
+(`secret_key`, `file_key`, `smtp_password`...) dentro de `SECRETS_DIR` (por defecto `/run/secrets`). Asi no aparecen en
+`docker inspect` ni en el entorno del proceso. Si la variable de entorno existe, gana ella: no definir ambas. Ejemplo en compose:
+`secrets: { file_key: { file: /etc/orbit/file_key } }` y `secrets: [file_key]` en `api` y `worker`. No reemplaza un gestor de
+secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves del entorno.
+
 | Variable | Obligatoria | Descripcion |
 |---|---|---|
+| `SECRETS_DIR` | No | Carpeta con un archivo por secreto (`/run/secrets`). Se ignora si no existe. |
 | `DATABASE_URL` | Si | Conexion de la API con el rol `orbit_app`. |
 | `MIGRATION_DATABASE_URL` | Para migrar | Conexion del propietario del esquema; si falta se usa `DATABASE_URL` (fallaran las migraciones de RLS). |
 | `SECRET_KEY` | Si | Firma de sesiones y HMAC de codigos de respaldo. Minimo 32 caracteres. |
