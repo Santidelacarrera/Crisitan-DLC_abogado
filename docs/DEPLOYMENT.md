@@ -13,7 +13,7 @@ validado: faltan auditoria externa, politica de retencion y revision legal (ver 
 | Frontend | `npm run build && npm start` en `frontend/` | Next.js; reenvia `/api` al backend con `BACKEND_URL`. |
 | Proxy inverso | Caddy, nginx u otro | Termina TLS. La aplicacion no sirve HTTPS. |
 | ClamAV (opcional) | `clamav/clamav:1.5` (perfil `av`) | Escanea cada carga. Tarda unos minutos en descargar firmas la primera vez. |
-| Prometheus (opcional) | `prom/prometheus` (perfil `monitoring`) | Usa `infra/monitoring/`: scrape de `/api/metrics` y 6 alertas (API caida, errores 5xx, latencia, fuerza bruta, limite de intentos, cola de documentos detenida). Conectar un Alertmanager para recibirlas. |
+| Prometheus (opcional) | `prom/prometheus` (perfil `monitoring`) | Usa `infra/monitoring/`: scrape de `/api/metrics` y 8 alertas (API caida, errores 5xx, latencia, fuerza bruta, limite de intentos, disco casi lleno, cola de documentos detenida). Conectar un Alertmanager para recibirlas. |
 | Redis | `redis:7-alpine` | Limite de intentos compartido (`REDIS_URL`). Opcional con un solo proceso. |
 
 ## Archivos de ejemplo para produccion
@@ -130,7 +130,11 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
   `0 3 * * * cd /opt/orbit && BACKUP_PASSPHRASE="$(cat /etc/orbit/backup.pass)" KEEP_DAYS=30 infra/backup/backup.sh /var/backups/orbit`.
   La purga ocurre solo despues de crear y verificar el respaldo nuevo y solo toca archivos con el patron de respaldos.
   Copiarlo fuera del servidor (por ejemplo `rclone sync /var/backups/orbit remoto:orbit`; no probado aqui) y verificar la restauracion con `verify-restore.sh` periodicamente.
-- **Alertas:** `promtool check config` y `promtool test rules infra/monitoring/alerts.test.yml` validan la configuracion y simulan cada alerta.
+- **Alertas:** Prometheus envia a Alertmanager (`alertmanager:9093`); completar el receptor de `infra/monitoring/alertmanager.yml` y crear
+  `infra/monitoring/alertmanager_smtp_password` (chmod 600) antes del primer arranque. `node-exporter` aporta disco y memoria del servidor
+  (alerta con menos de 10 % de disco libre). Los logs de cada contenedor rotan a 5 archivos de 20 MB.
+  `promtool check config` y `promtool test rules infra/monitoring/alerts.test.yml` validan la configuracion y simulan cada alerta;
+  `amtool check-config` valida Alertmanager.
 - **Archivar auditoria:** `PYTHONPATH=. python scripts/archive_audit.py --before AAAA-MM-DD --out /ruta/segura` (con
   `MIGRATION_DATABASE_URL`; acepta `--dry-run`) exporta las filas anteriores al corte a un archivo cifrado con `FILE_KEY`, lo relee
   y solo entonces las borra, dejando `audit.archived` con cantidad y sha256. Exige un corte de al menos 365 dias; el plazo real lo

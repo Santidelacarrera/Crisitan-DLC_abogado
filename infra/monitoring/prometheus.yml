@@ -5,10 +5,10 @@ global:
 rule_files:
   - /etc/prometheus/alerts.yml
 
-# Agregar aqui el Alertmanager (correo, Slack u otro) para recibir las alertas.
-# alerting:
-#   alertmanagers:
-#     - static_configs: [{targets: ["alertmanager:9093"]}]
+# Sin este bloque las alertas se calculan pero nunca se envian. En desarrollo no hay Alertmanager: Prometheus solo registra el fallo.
+alerting:
+  alertmanagers:
+    - static_configs: [{targets: ["alertmanager:9093"]}]
 
 scrape_configs:
   - job_name: orbit-api
@@ -19,3 +19,8 @@ scrape_configs:
       credentials_file: /etc/prometheus/metrics_token
     static_configs:
       - targets: ["api:8000"]
+
+  # Metricas del servidor (disco, memoria); solo existe en infra/prod.
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]

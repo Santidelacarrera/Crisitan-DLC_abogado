@@ -23,10 +23,18 @@ x-backend-env: &backend-env
   SMTP_FROM: ${SMTP_FROM:-no-reply@orbit.local}
   NOTIFY_EMAIL: ${NOTIFY_EMAIL:-false}
 
+# Sin rotacion, los logs de Docker crecen sin limite hasta llenar el disco (y detener PostgreSQL).
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "20m", max-file: "5"}
+
 services:
   db:
     image: pgvector/pgvector:pg16
+    # El valor por defecto de Docker (64 MB) hace fallar consultas paralelas e indices vectoriales grandes.
+    shm_size: 256mb
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: orbit
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD}
@@ -41,16 +49,19 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *logging
 
   clamav:
     image: clamav/clamav:1.5
     restart: unless-stopped
+    logging: *logging
     volumes:
       - clamdb:/var/lib/clamav
 
   api:
     build: ../../backend
     restart: unless-stopped
+    logging: *logging
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${API_WORKERS:-4}", "--proxy-headers", "--forwarded-allow-ips", "*"]
     environment: *backend-env
     volumes:
@@ -62,6 +73,7 @@ services:
   worker:
     build: ../../backend
     restart: unless-stopped
+    logging: *logging
     command: ["python", "-m", "app.workers.reminders"]
     environment: *backend-env
     volumes:
@@ -74,11 +86,13 @@ services:
       context: ../../frontend
       args: {BACKEND_URL: "http://api:8000"}
     restart: unless-stopped
+    logging: *logging
     depends_on: [api]
 
   caddy:
     image: caddy:2
     restart: unless-stopped
+    logging: *logging
     ports:
       - "80:80"
       - "443:443"
@@ -92,6 +106,7 @@ services:
   prometheus:
     image: prom/prometheus:v3.16.0
     restart: unless-stopped
+    logging: *logging
     volumes:
       - ../monitoring:/etc/prometheus:ro
     # Solo accesible desde el propio servidor; no se publica a internet.
@@ -101,10 +116,22 @@ services:
   alertmanager:
     image: prom/alertmanager:v0.28.1
     restart: unless-stopped
+    logging: *logging
     volumes:
       - ../monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      # Crear este archivo antes del primer arranque (chmod 600): si falta, Docker monta una carpeta y Alertmanager no inicia.
+      - ../monitoring/alertmanager_smtp_password:/etc/alertmanager/smtp_password:ro
     ports:
       - "127.0.0.1:9093:9093"
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    restart: unless-stopped
+    logging: *logging
+    command: ["--path.rootfs=/host"]
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
 
 volumes:
   pgdata:

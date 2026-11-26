@@ -71,3 +71,24 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning}
             exp_annotations: {summary: "Muchos inicios de sesion fallidos: posible fuerza bruta"}
+
+  - name: disco casi lleno durante diez minutos
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{fstype="ext4", mountpoint="/"}'
+        values: '50x5 5x15'
+      - series: 'node_filesystem_size_bytes{fstype="ext4", mountpoint="/"}'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{fstype="tmpfs", mountpoint="/run"}'
+        values: '1x20'
+      - series: 'node_filesystem_size_bytes{fstype="tmpfs", mountpoint="/run"}'
+        values: '100x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OrbitDiskAlmostFull
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: OrbitDiskAlmostFull
+        exp_alerts:
+          - exp_labels: {severity: critical, fstype: ext4, mountpoint: /}
+            exp_annotations: {summary: "Queda menos de 10 % de disco libre en el servidor"}

@@ -12,6 +12,7 @@ storage_test/
 next-env.d.ts
 *.tsbuildinfo
 infra/monitoring/metrics_token
+infra/monitoring/alertmanager_smtp_password
 backups/
 playwright-report/
 test-results/
