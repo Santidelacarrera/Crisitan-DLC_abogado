@@ -53,17 +53,17 @@ test("flujo del abogado: cliente, expediente, documento, revision, aprobacion y 
 
   const rolRow = page.getByRole("row").filter({ hasText: "C-4455-2025" }).first();
   await expect(rolRow).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("needs_review").first()).toBeVisible();
+  await expect(page.getByText("Por revisar").first()).toBeVisible();
   await expect(rolRow.getByText(/p\. 1 \(rule, confianza/)).toBeVisible();
-  await expect(rolRow.getByText("proposed")).toBeVisible();
+  await expect(rolRow.getByText("Propuesto")).toBeVisible();
 
   await rolRow.getByRole("button", { name: "Confirmar" }).click();
-  await expect(rolRow.getByText("confirmed")).toBeVisible();
+  await expect(rolRow.getByText("Confirmado")).toBeVisible();
 
   // El documento sugiere el expediente por coincidencia exacta del ROL.
   await expect(page.locator("select").last()).toHaveValue(/\d+/);
   await page.getByRole("button", { name: "Aprobar e indexar" }).click();
-  await expect(page.getByText("approved").first()).toBeVisible();
+  await expect(page.getByText("Aprobado").first()).toBeVisible();
 
   await page.goto("/assistant");
   await page.getByPlaceholder("Pregunta sobre tus expedientes").fill("busca audiencia de conciliacion");

@@ -2,11 +2,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, type CaseRow } from "@/lib/api";
 import { can, useMe } from "@/components/Shell";
-import { ErrorBox } from "@/components/ui";
+import { ADMIN_STATES, ErrorBox, statusLabel } from "@/components/ui";
 import { useLoad } from "@/lib/use-load";
 
 const MATERIAS = ["civil", "familia", "comercial", "laboral", "penal"];
-const ADMIN_STATES = ["draft", "active", "suspended", "closed", "archived"];
 const FORBIDDEN = "Solo el abogado puede modificar este expediente una vez activo, y los estados son de su exclusividad.";
 
 const formFrom = (c: CaseRow) => ({
@@ -70,7 +69,7 @@ export function EditCase({ c, onSaved }: { c: CaseRow; onSaved: () => void }) {
         <>
           <input className="input" placeholder="Estado procesal" value={form.procedural_state} onChange={set("procedural_state")} />
           <select className="input" value={form.admin_state} onChange={set("admin_state")} aria-label="Estado administrativo">
-            {ADMIN_STATES.map((s) => <option key={s}>{s}</option>)}
+            {ADMIN_STATES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
           </select>
           <label className="col-span-2 flex items-center gap-2">
             <input type="checkbox" checked={form.is_restricted} onChange={set("is_restricted")} /> Expediente restringido (solo usuarios autorizados)

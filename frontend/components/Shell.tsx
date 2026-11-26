@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { api, type Me } from "@/lib/api";
 
 const MeContext = createContext<Me | null>(null);
@@ -25,6 +25,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [unread, setUnread] = useState(0);
   const router = useRouter();
   const path = usePathname();
+  const nav = useRef<HTMLElement>(null);
 
   useEffect(() => {
     api<Me>("/auth/me").then(setMe).catch(() => router.replace("/login"));
@@ -34,6 +35,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     if (!me) return;
     api<unknown[]>("/notifications").then((n) => setUnread(n.length)).catch(() => setUnread(0));
   }, [me, path]);
+
+  // En pantallas angostas el menu es una fila con desplazamiento horizontal: la seccion activa puede quedar fuera de vista.
+  useEffect(() => {
+    const bar = nav.current;
+    const current = bar?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (bar && current) bar.scrollLeft = current.offsetLeft - (bar.clientWidth - current.clientWidth) / 2;
+  }, [path, me]);
 
   if (!me) return <div className="p-8 text-sm text-slate-500">Cargando...</div>;
 
@@ -47,13 +55,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-screen flex-col md:flex-row">
         <aside className="w-full shrink-0 bg-brand p-3 text-white md:w-44 lg:w-56 lg:p-4">
           <div className="mb-3 text-lg md:mb-6 font-semibold tracking-wide">ORBIT LEGAL</div>
-          <nav className="flex gap-1 overflow-x-auto md:block md:space-y-1">
+          <nav ref={nav} className="relative flex gap-1 overflow-x-auto md:block md:space-y-1">
             {NAV.filter((n) => !n.permission || can(me, n.permission)).map((n) => {
               const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
               return (
                 <Link
                   key={n.href}
                   href={n.href}
+                  aria-current={active ? "page" : undefined}
                   className={`block shrink-0 whitespace-nowrap rounded px-3 py-2 text-sm ${active ? "bg-white/20" : "hover:bg-white/10"}`}
                 >
                   {n.label}

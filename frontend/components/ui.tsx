@@ -21,8 +21,26 @@ const TONES: Record<string, string> = {
   suggested: "bg-amber-100 text-amber-800",
 };
 
+// Los codigos los define la API; la interfaz los muestra en espanol. Un codigo nuevo sin traduccion se ve tal cual.
+const LABELS: Record<string, string> = {
+  draft: "Borrador", active: "Activo", suspended: "Suspendido", closed: "Cerrado", archived: "Archivado",
+  uploaded: "Subido", processing: "Procesando", needs_review: "Por revisar", needs_ocr: "Requiere OCR",
+  approved: "Aprobado", failed: "Fallido", proposed: "Propuesto", ambiguous: "Ambiguo", confirmed: "Confirmado",
+  rejected: "Rechazado", suggested: "Sugerido",
+};
+
+export const ADMIN_STATES = ["draft", "active", "suspended", "closed", "archived"];
+
+export function statusLabel(value: string): string {
+  return LABELS[value] ?? value;
+}
+
 export function Badge({ value }: { value: string }) {
-  return <span className={`rounded px-2 py-0.5 text-xs font-medium ${TONES[value] ?? "bg-slate-100 text-slate-700"}`}>{value}</span>;
+  return (
+    <span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium ${TONES[value] ?? "bg-slate-100 text-slate-700"}`}>
+      {statusLabel(value)}
+    </span>
+  );
 }
 
 export function ErrorBox({ message }: { message: string | null }) {
