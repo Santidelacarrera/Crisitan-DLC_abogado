@@ -329,3 +329,17 @@ def test_wrong_backup_codes_count_towards_lockout(client):
     for _ in range(5):
         new_client().post("/api/v1/auth/login", json={**creds, "code": "AAAAA-AAAAA"})
     assert new_client().post("/api/v1/auth/login", json={**creds, "code": "AAAAA-AAAAA"}).status_code == 401
+
+
+def test_logout_revokes_a_copied_session_token(client):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    bootstrap(client)
+    login(client)
+    stolen = TestClient(app)
+    stolen.cookies.set("orbit_session", client.cookies["orbit_session"])
+    assert stolen.get("/api/v1/auth/me").status_code == 200
+    assert client.post("/api/v1/auth/logout").status_code == 204
+    assert stolen.get("/api/v1/auth/me").status_code == 401
