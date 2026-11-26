@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { api, errorText, type CaseRow, type ClientRow, type Page } from "@/lib/api";
-import { Badge, ErrorBox, PageTitle } from "@/components/ui";
+import { ADMIN_STATES, Badge, ErrorBox, PageTitle, statusLabel } from "@/components/ui";
 import { useLoad } from "@/lib/use-load";
 
 const MATERIAS = ["civil", "familia", "comercial", "laboral", "penal"];
@@ -37,7 +37,7 @@ export default function CasesPage() {
         </select>
         <select className="input w-40" aria-label="Filtrar por estado" value={state} onChange={(e) => setState(e.target.value)}>
           <option value="">Todos los estados</option>
-          {["draft", "active", "suspended", "closed", "archived"].map((s) => <option key={s}>{s}</option>)}
+          {ADMIN_STATES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
         </select>
       </div>
       <ErrorBox message={cases.error} />
