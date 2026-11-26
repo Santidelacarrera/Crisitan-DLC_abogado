@@ -49,6 +49,11 @@ export default function ProfilePage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card space-y-3 text-sm">
           <h2 className="font-semibold">Verificacion en dos pasos</h2>
+          {!me.mfa_enabled && typeof window !== "undefined" && window.location.search.includes("mfa=required") && (
+            <p role="alert" className="rounded bg-amber-50 p-2 text-amber-900">
+              Tu estudio exige la verificacion en dos pasos: activala para seguir usando el sistema.
+            </p>
+          )}
           {me.mfa_enabled ? (
             <>
               <p>Activa. Para desactivarla ingresa tu contrasena y un codigo vigente.</p>

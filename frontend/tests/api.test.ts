@@ -62,6 +62,14 @@ describe("api", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
+  it("sin MFA, cuando el estudio lo exige, lleva al perfil", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { pathname: "/cases", assign });
+    mockFetch(403, { detail: "mfa_setup_required" });
+    await api("/cases").catch(() => null);
+    expect(assign).toHaveBeenCalledWith("/profile?mfa=required");
+  });
+
   it("devuelve undefined en 204", async () => {
     mockFetch(204, null);
     expect(await api("/auth/logout", { method: "POST" })).toBeUndefined();
