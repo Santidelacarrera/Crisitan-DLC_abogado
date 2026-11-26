@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     reset_token_minutes: int = 30
     notify_email: bool = False
     ocr_lang: str = "spa"
+    ocr_max_pages: int = 200
     llm_enabled: bool = False
     llm_provider: Literal["anthropic", "openai_compatible"] = "anthropic"
     llm_api_key: str | None = None

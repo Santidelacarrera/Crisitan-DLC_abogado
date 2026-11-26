@@ -10,6 +10,8 @@ import pymupdf
 from app.core.config import settings
 
 OCR_DPI = 200
+# Una pagina de tamano absurdo a 200 DPI produce una imagen de gigabytes: se reduce la escala hasta este lado maximo.
+MAX_SIDE_PX = 5000
 OCR_TIMEOUT_SECONDS = 90
 LOW_QUALITY_CONFIDENCE = 60.0
 MIN_ORIENTATION_CONFIDENCE = 1.5
@@ -21,6 +23,7 @@ class OcrResult:
     from_ocr: set[int] = field(default_factory=set)
     confidence: dict[int, float | None] = field(default_factory=dict)
     rotated: dict[int, int] = field(default_factory=dict)
+    skipped: list[int] = field(default_factory=list)
 
     @property
     def unreadable(self) -> list[int]:
@@ -80,7 +83,8 @@ def recognize(png: bytes) -> tuple[str, float | None]:
 
 
 def _render(page: pymupdf.Page, rotation: int = 0) -> bytes:
-    matrix = pymupdf.Matrix(OCR_DPI / 72, OCR_DPI / 72).prerotate(rotation)
+    scale = min(OCR_DPI / 72, MAX_SIDE_PX / max(page.rect.width, page.rect.height, 1))
+    matrix = pymupdf.Matrix(scale, scale).prerotate(rotation)
     return page.get_pixmap(matrix=matrix).tobytes("png")
 
 
@@ -100,8 +104,13 @@ def fill_missing_pages(data: bytes, mime: str, pages: list[str]) -> OcrResult:
     if mime == "application/pdf":
         with pymupdf.open(stream=data, filetype="pdf") as pdf:
             for index, text in enumerate(pages):
-                if not text:
-                    result.pages[index] = _ocr_page(pdf[index], result, index + 1)
+                if text:
+                    continue
+                # Con un solo worker, un escaneo de cientos de paginas detendria la cola de todo el estudio.
+                if len(result.from_ocr) >= settings.ocr_max_pages:
+                    result.skipped.append(index + 1)
+                    continue
+                result.pages[index] = _ocr_page(pdf[index], result, index + 1)
     elif mime.startswith("image/"):
         with pymupdf.open(stream=data, filetype=mime.split("/")[1]) as image:
             result.pages = [_ocr_page(image[0], result, 1)]
