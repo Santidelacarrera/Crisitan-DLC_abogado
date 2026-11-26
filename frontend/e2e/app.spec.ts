@@ -7,6 +7,13 @@ test.beforeAll(async ({ request }) => {
   await bootstrapOrganization(request);
 });
 
+test("las paginas no se pueden enmarcar desde otro sitio", async ({ request }) => {
+  const headers = (await request.get("/login")).headers();
+  expect(headers["x-frame-options"]).toBe("DENY");
+  expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+});
+
 test("ingreso: rechaza credenciales invalidas y entra con las correctas", async ({ page }) => {
   await login(page, { email: LAWYER.email, password: "clave-equivocada-123" }, undefined, { success: false });
   await expect(page.locator('p[role="alert"]')).toContainText("Credenciales invalidas");

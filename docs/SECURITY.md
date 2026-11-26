@@ -3,6 +3,7 @@
 Implementado y cubierto por tests:
 - Contrasenas con Argon2id; verificacion de tiempo constante ante usuarios inexistentes; bloqueo 15 min tras 5 fallos.
 - Sesion en cookie HttpOnly firmada; CSRF por doble envio en toda mutacion.
+- Cabeceras contra clickjacking y deteccion de tipo (`X-Frame-Options: DENY`, CSP `frame-ancestors 'none'`, `nosniff`, `no-referrer`) en la API y en las paginas. La CSP no restringe scripts: hacerlo exige nonces en Next y no se hizo.
 - Aislamiento por organizacion en dos capas: filtros en la aplicacion y Row Level Security en PostgreSQL (ver al final). Ademas: expedientes restringidos por `case_access`; documentos, eventos, tareas y busqueda heredan la visibilidad del expediente.
 - Permisos por modulo (abogado_principal, secretaria); la secretaria solo crea borradores, no aprueba datos ni plazos, no usa el modulo judicial ni notas privadas.
 - Archivos: tipo detectado por contenido (no por extension), limite 25 MB, deduplicacion SHA-256, cifrado Fernet en reposo, descarga como adjunto, DOCX con defusedxml y limite de tamano.
