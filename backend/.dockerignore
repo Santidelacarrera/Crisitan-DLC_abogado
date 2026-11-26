@@ -5,3 +5,5 @@ storage_test
 __pycache__
 *.egg-info
 .pytest_cache
+storage_e2e
+.models
