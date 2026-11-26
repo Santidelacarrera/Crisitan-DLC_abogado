@@ -1,6 +1,9 @@
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 
 from app.core import observability
 from app.modules.documents import embeddings
@@ -26,6 +29,14 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="ORBIT LEGAL", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
 app.add_middleware(observability.ObservabilityMiddleware)
 app.include_router(observability.router)
+
+
+@app.exception_handler(DataError)
+def invalid_value(request: Request, exc: DataError) -> JSONResponse:
+    # PostgreSQL rechaza el dato (id fuera de rango, limite negativo, byte NUL): es un error del cliente, no del servidor.
+    # Se registra con traza por si alguna vez lo origina el propio codigo.
+    logging.getLogger("orbit.api").warning("invalid_value route=%s", request.url.path, exc_info=exc)
+    return JSONResponse({"detail": "invalid_value"}, status_code=422)
 
 
 app.include_router(identity_router, prefix=observability.API_PREFIX)
