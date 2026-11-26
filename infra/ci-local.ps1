@@ -2,7 +2,8 @@
 # Uso, desde la raiz del repo:  powershell -File infra/ci-local.ps1 [-SkipE2E] [-Container]
 #   -Container  ademas corre OCR, antivirus y documentos dentro de la imagen del backend (Tesseract) con ClamAV real.
 param([switch]$SkipE2E, [switch]$Container)
-$ErrorActionPreference = "Stop"
+# Cada paso se juzga por su codigo de salida: con "Stop", PowerShell 5.1 aborta ante cualquier linea que docker escriba en stderr.
+$ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $root "backend\.venv\Scripts\python.exe"
 
@@ -27,7 +28,7 @@ if ($Container) {
     Invoke-Step "clamav" { docker run -d --rm --name ci-local-clamav -p 3310:3310 clamav/clamav:stable }
     # clamd tarda en cargar las firmas; sin esta espera las pruebas de antivirus se omiten en vez de fallar.
     $deadline = (Get-Date).AddMinutes(5)
-    while ((Get-Date) -lt $deadline -and -not ((docker logs ci-local-clamav 2>&1) -match "clamd started")) { Start-Sleep 5 }
+    while ((Get-Date) -lt $deadline -and -not ((cmd /c "docker logs ci-local-clamav 2>&1") -match "clamd started")) { Start-Sleep 5 }
     $db = "host.docker.internal:5433/orbit_test"
     Invoke-Step "OCR, antivirus y documentos en contenedor" {
         docker run --rm --add-host=host.docker.internal:host-gateway `

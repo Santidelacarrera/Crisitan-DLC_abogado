@@ -73,6 +73,7 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
 
 | Variable | Obligatoria | Descripcion |
 |---|---|---|
+| `MFA_REQUIRED` | No | `true`: sin MFA activo el usuario solo accede a su perfil para activarlo (403 `mfa_setup_required`). Activo en `infra/prod`. |
 | `SECRETS_DIR` | No | Carpeta con un archivo por secreto (`/run/secrets`). Se ignora si no existe. |
 | `DATABASE_URL` | Si | Conexion de la API con el rol `orbit_app`. |
 | `MIGRATION_DATABASE_URL` | Para migrar | Conexion del propietario del esquema; si falta se usa `DATABASE_URL` (fallaran las migraciones de RLS). |

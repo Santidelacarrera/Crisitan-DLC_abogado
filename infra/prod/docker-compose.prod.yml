@@ -11,6 +11,7 @@ x-backend-env: &backend-env
   METRICS_TOKEN: ${METRICS_TOKEN:?define METRICS_TOKEN}
   COOKIE_SECURE: "true"
   ALLOW_ORG_SIGNUP: "false"
+  MFA_REQUIRED: "true"
   TRUSTED_PROXY_HOPS: "1"
   PROCESS_INLINE: "false"
   REDIS_URL: redis://redis:6379/0

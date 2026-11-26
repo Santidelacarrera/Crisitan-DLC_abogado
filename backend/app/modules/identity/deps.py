@@ -4,6 +4,7 @@ from collections.abc import Callable
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.db import bind_org, get_db
 from app.core.security import decode_session_token
 from app.modules.identity.models import User
@@ -37,6 +38,9 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
 
 def require(permission: str) -> Callable[[User], User]:
     def check(user: User = Depends(current_user)) -> User:
+        # Las rutas de sesion (/auth/me, configurar MFA, salir) no pasan por aqui: el usuario puede activarlo.
+        if settings.mfa_required and not user.mfa_enabled:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "mfa_setup_required")
         if permission not in user.permission_codes:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
         return user
