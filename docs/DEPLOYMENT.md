@@ -127,7 +127,9 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
   manifiesto sha256). Verificar periodicamente con `infra/backup/verify-restore.sh`, que restaura en una base temporal y
   compara filas por tabla. Programar el respaldo y copiarlo fuera del servidor; el script no lo programa.
 - **Programar el respaldo:** el script no se programa solo. Ejemplo con cron (diario 03:00, conserva 30 dias):
-  `0 3 * * * cd /opt/orbit && BACKUP_PASSPHRASE="$(cat /etc/orbit/backup.pass)" KEEP_DAYS=30 infra/backup/backup.sh /var/backups/orbit`.
+  `0 3 * * * cd /opt/orbit && BACKUP_PASSPHRASE="$(cat /etc/orbit/backup.pass)" KEEP_DAYS=30 COMPOSE_FILE=infra/prod/docker-compose.prod.yml FILES_SERVICE=api FILES_DIR=/data/storage infra/backup/backup.sh /var/backups/orbit`.
+  En produccion los documentos estan en el volumen del contenedor: sin `FILES_SERVICE` y `FILES_DIR` el respaldo no los incluiria, y sin
+  `COMPOSE_FILE` respaldaria la base de desarrollo. `verify-restore.sh` necesita el mismo `COMPOSE_FILE`.
   La purga ocurre solo despues de crear y verificar el respaldo nuevo y solo toca archivos con el patron de respaldos.
   Copiarlo fuera del servidor (por ejemplo `rclone sync /var/backups/orbit remoto:orbit`; no probado aqui) y verificar la restauracion con `verify-restore.sh` periodicamente.
 - **Alertas:** Prometheus envia a Alertmanager (`alertmanager:9093`); completar el receptor de `infra/monitoring/alertmanager.yml` y crear
