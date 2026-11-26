@@ -141,5 +141,6 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
 ## Antes de usarlo con datos reales
 
 Lista minima, no exhaustiva: contrasenas y claves propias, TLS, `COOKIE_SECURE=true`, MFA activo para el abogado,
-respaldos probados, `ALLOW_ORG_SIGNUP=false`, `LLM_ENABLED=false` salvo decision informada, revision legal del tratamiento
+respaldos probados, volumen de PostgreSQL cifrado (el texto extraido se guarda en claro para buscarlo, ver SECURITY.md),
+`ALLOW_ORG_SIGNUP=false`, `LLM_ENABLED=false` salvo decision informada, revision legal del tratamiento
 de datos (Ley 19.628 y 21.719, secreto profesional) y una auditoria de seguridad independiente.
