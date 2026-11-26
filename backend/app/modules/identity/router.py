@@ -107,6 +107,8 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
 
 @router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(request: Request, response: Response, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    # Borrar la cookie no basta: un token copiado seguiria valido hasta vencer. Subir la version revoca todas las sesiones.
+    user.token_version += 1
     audit.record(db, "auth.logout", org_id=user.organization_id, actor_id=user.id, ip=_ip(request))
     db.commit()
     response.delete_cookie(SESSION_COOKIE)
