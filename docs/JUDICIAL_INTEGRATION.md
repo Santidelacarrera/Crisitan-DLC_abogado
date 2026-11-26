@@ -39,8 +39,30 @@ Estado: investigacion preliminar, 2026-11-18. Lo marcado NO VERIFICADO requiere 
 - Cada dato externo registra `source_kind` (official / third_party / manual / ai_extracted) y nunca se presenta como confirmacion oficial si no lo es.
 - Monitoreo automatico (Fase 5) solo con fuente A/B autorizada; con opcion C, recordatorios al abogado para actualizar.
 
+## Proveedores de terceros (opcion B), revision publica 2026-11-26
+
+Fuente: solo sus sitios publicos. Ninguno declara en ellos con que autorizacion de la Corporacion Administrativa obtiene los datos;
+todo lo que no este escrito aqui es NO VERIFICADO y se pregunta por escrito antes de contratar.
+
+| Proveedor | Que ofrece publicamente | API para integrar | Origen de los datos segun su sitio |
+|---|---|---|---|
+| Nexulex (nexulex.com) | Seguimiento diario de causas en la OJV, descarga de resoluciones, avisos | Si: REST con llave por organizacion, OpenAPI publica, webhooks firmados, alcances (`causas:read`) | "Revisa cada dia tus causas en la OJV"; no dice si usa credenciales del abogado |
+| Khipu (docs.khipu.com, servicio pjud.cl) | Consulta de causas por RUT o nombre | Si: REST por consulta | "Utilizando el sitio web de Poder Judicial" (consulta publica) |
+| Emisso (connect.emisso.ai) | Consulta de actuaciones judiciales | Si: REST | NO VERIFICADO |
+| AXIS (axis-legal.cl) | Due diligence penal para RR.HH. | Si, con webhooks | Orientado a antecedentes de personas: no aplica a causas propias |
+| CausAlerta, SLAD, Clientia, Iterius, Sherlok, relCase, DeepCase, Atlas | Software de gestion con monitor de causas | No se encontro API publica | Atlas declara sincronizar desde la OJV |
+
+Lectura:
+- Tecnicamente encajan en `JudicialProvider` (solo lectura) Nexulex, Khipu y Emisso; Nexulex es el unico con webhooks y documentacion
+  completa. Ninguno se integra sin el visto bueno legal: seria un encargado de tratamiento de datos de clientes (Ley 21.719).
+- Descartar cualquier proveedor que pida la Clave Unica o la clave PJUD del abogado: contradice la regla 7 (credenciales judiciales solo en
+  gestor de secretos, sin automatizar mecanismos no autorizados) y equivale a la opcion D por intermedio de un tercero.
+- Preguntas por escrito a cada candidato: (1) base de su acceso al PJUD (convenio, consulta publica o credenciales del cliente); (2) si
+  accede a causas reservadas; (3) donde almacena y por cuanto tiempo; (4) contrato de encargo de tratamiento y subencargados;
+  (5) registro de accesos que pueda auditar el estudio; (6) que pasa con los datos al terminar el contrato.
+
 ## Pendiente de investigar (siguiente paso)
-- Proveedores de terceros en Chile y sus condiciones (no se pudo usar busqueda web en esta sesion).
+- Respuesta por escrito de los proveedores candidatos a las preguntas de arriba.
 - Proyectos open source relacionados y su licencia/legalidad.
 - Contacto formal con la Corporacion Administrativa del Poder Judicial.
 - Revision legal: Ley 19.628, Ley 21.719 (vigencia progresiva), secreto profesional, causas reservadas.

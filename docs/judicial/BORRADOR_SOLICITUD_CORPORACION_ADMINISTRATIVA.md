@@ -41,5 +41,5 @@ Atentamente,
 ## Notas para quien lo revise (no forman parte de la carta)
 
 - Lo investigado hasta ahora esta en `docs/JUDICIAL_INTEGRATION.md`: no se encontro API publica de consulta de expedientes; la OJV exige Clave Unica y prohibe sobrecargar el portal; pjud.cl restringe el uso a fines particulares o academicos y prohibe el tratamiento masivo sin autorizacion.
-- La busqueda web de proveedores terceros no pudo completarse en la fase 0; antes de enviar conviene revisar si existen proveedores comerciales y sus condiciones.
+- Proveedores terceros revisados (2026-11-26) en `docs/JUDICIAL_INTEGRATION.md`: varios ofrecen API, ninguno publica con que autorizacion accede; conviene preguntar en la solicitud si alguno esta autorizado.
 - Si la respuesta autoriza un acceso, repetir `docs/legal/RIESGOS.md` para esa integracion y agregarla como proveedor de solo lectura en `backend/app/modules/judicial/providers.py` (hoy `official_api` figura como no disponible).
