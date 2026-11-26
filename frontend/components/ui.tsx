@@ -43,6 +43,22 @@ export function Badge({ value }: { value: string }) {
   );
 }
 
+// Codigos genericos de la API que una pantalla no tradujo; los especificos los traduce cada pantalla antes de llegar aqui.
+const GENERIC_ERRORS: Record<string, string> = {
+  forbidden: "No tienes permiso para esta accion.",
+  not_found: "No existe o no tienes acceso.",
+  csrf_failed: "La sesion cambio en otra pestana: recarga la pagina e intenta de nuevo.",
+  not_authenticated: "Tu sesion vencio: vuelve a ingresar.",
+  rate_limited: "Demasiados intentos: espera un minuto.",
+  "Internal Server Error": "Error del servidor: intenta de nuevo; si se repite, avisa al administrador.",
+};
+
+export function readableError(message: string): string {
+  // Un 422 de validacion llega como lista de errores por campo.
+  if (message.startsWith("[")) return "Hay datos invalidos o incompletos: revisa el formulario.";
+  return GENERIC_ERRORS[message] ?? message;
+}
+
 export function ErrorBox({ message }: { message: string | null }) {
-  return message ? <p role="alert" className="mb-3 rounded bg-red-50 p-2 text-sm text-red-700">{message}</p> : null;
+  return message ? <p role="alert" className="mb-3 rounded bg-red-50 p-2 text-sm text-red-700">{readableError(message)}</p> : null;
 }

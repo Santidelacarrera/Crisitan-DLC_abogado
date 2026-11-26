@@ -9,6 +9,8 @@ function csrfToken(): string {
   return match ? decodeURIComponent(match[1]) : "";
 }
 
+const PUBLIC_PAGES = ["/login", "/forgot-password", "/reset-password"];
+
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, headers, ...rest } = init;
   const res = await fetch(`/api/v1${path}`, {
@@ -23,6 +25,10 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
+  // Sesion vencida o cerrada en otra pestana: volver al ingreso en vez de dejar la pantalla con un error tecnico.
+  if (res.status === 401 && data?.detail === "not_authenticated" && !PUBLIC_PAGES.includes(window.location.pathname)) {
+    window.location.assign("/login");
+  }
   if (!res.ok) throw new ApiError(res.status, data?.detail ?? res.statusText);
   return data as T;
 }

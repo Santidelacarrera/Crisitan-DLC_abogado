@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
+import { readableError } from "@/components/ui";
 
 export default function Login() {
   const router = useRouter();
@@ -57,7 +58,7 @@ export default function Login() {
             <input className="input mt-1" inputMode="numeric" autoComplete="one-time-code" required autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
           </label>
         )}
-        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        {error && <p role="alert" className="text-sm text-red-700">{readableError(error)}</p>}
         <button className="btn w-full" disabled={busy}>Ingresar</button>
         {canReset && <Link href="/forgot-password" className="block text-sm text-brand underline">Olvide mi contrasena</Link>}
       </form>
