@@ -255,13 +255,17 @@ def _read_document(db: Session, user: User, a: ReadDocumentArgs) -> dict:
     return result
 
 
-def _numbers(db: Session, user: User, a: NumbersArgs) -> dict:
-    doc = documents_api._get_document(db, user, a.document_id)
+def _document_pages(db: Session, doc_id: int) -> dict[int, str]:
     pages: dict[int, str] = {}
-    for page, chunk in db.execute(select(DocumentChunk.page, DocumentChunk.text).where(DocumentChunk.document_id == doc.id)
+    for page, chunk in db.execute(select(DocumentChunk.page, DocumentChunk.text).where(DocumentChunk.document_id == doc_id)
                                   .order_by(DocumentChunk.page, DocumentChunk.id)):
         pages[page] = (pages.get(page, "") + "\n" + chunk).strip()
-    found = analysis.extract_numbers(pages, a.contains)
+    return pages
+
+
+def _numbers(db: Session, user: User, a: NumbersArgs) -> dict:
+    doc = documents_api._get_document(db, user, a.document_id)
+    found = analysis.extract_numbers(_document_pages(db, doc.id), a.contains)
     names = _case_names(db, {doc.case_id})
     return {**_label(doc, names), **found, "sources": [{"type": "document", "id": doc.id}],
             "note": "Cada cifra trae pagina y contexto: citalas tal cual y usa calculate para sumar o comparar."}
@@ -274,10 +278,7 @@ def _structured(db: Session, user: User, a: StructuredArgs) -> dict:
     out, sources = [], []
     for document_id in dict.fromkeys(a.document_ids):
         doc = documents_api._get_document(db, user, document_id)
-        pages: dict[int, str] = {}
-        for page, chunk in db.execute(select(DocumentChunk.page, DocumentChunk.text).where(DocumentChunk.document_id == doc.id)
-                                      .order_by(DocumentChunk.page, DocumentChunk.id)):
-            pages[page] = (pages.get(page, "") + "\n" + chunk).strip()
+        pages = _document_pages(db, doc.id)
         fields = [{"field": e.field, "value": e.value, "page": e.page, "method": e.method,
                    "status": "confirmado" if e.status == "confirmed" else f"propuesta ({e.status})"}
                   for e in db.scalars(select(DocumentExtraction).where(DocumentExtraction.document_id == doc.id))
@@ -307,12 +308,6 @@ def _public_search(db: Session, user: User, a: PublicSearchArgs) -> dict:
             "results": results, "sources": [{"type": "web", "url": r["url"]} for r in results],
             "note": "Cita el enlace de cada dato y ponlo en el bloque 'Segun fuentes publicas externas:'."}
 
-def _document_pages(db: Session, doc_id: int) -> dict[int, str]:
-    pages: dict[int, str] = {}
-    for page, chunk in db.execute(select(DocumentChunk.page, DocumentChunk.text).where(DocumentChunk.document_id == doc_id)
-                                  .order_by(DocumentChunk.page, DocumentChunk.id)):
-        pages[page] = (pages.get(page, "") + chr(10) + chunk).strip()
-    return pages
 
 
 def _compare(db: Session, user: User, a: CompareArgs) -> dict:
