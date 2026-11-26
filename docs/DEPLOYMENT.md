@@ -51,6 +51,16 @@ orbit.ejemplo.cl {
 }
 ```
 
+## Ensayo de despliegue (2026-11-26)
+
+El Compose de `infra/prod/` se levanto completo en un equipo local (Docker Desktop, `DOMAIN=localhost` con certificado interno de Caddy)
+siguiendo los pasos de arriba: rol `orbit_app`, migraciones, `python -m app.preflight` (0 fallos, 0 avisos), creacion de organizacion,
+ingreso con cookie `Secure`, carga de un PDF procesado por el worker con ClamAV activo, descarga, respaldo con documentos y
+`verify-restore.sh`, y reinicio de la base con la API recuperandose sola. El ensayo encontro y corrigio: el volumen de documentos no era
+escribible por la API (toda carga habria fallado), `/api/metrics` quedaba publicado a traves de Caddy, el respaldo omitia los documentos
+y Prometheus no enviaba alertas. No cubre: un servidor Linux real (node-exporter no corre en Docker Desktop), un dominio publico con
+certificado de Let's Encrypt, ni carga real.
+
 ## Variables de entorno
 
 Todas se leen de `backend/.env` o del entorno. Una prueba falla si se agrega una variable sin documentarla aqui.

@@ -128,6 +128,7 @@ services:
     image: prom/node-exporter:v1.9.1
     restart: unless-stopped
     logging: *logging
+    # Requiere un servidor Linux: en Docker Desktop el montaje rslave de / falla y este servicio no inicia.
     command: ["--path.rootfs=/host"]
     pid: host
     volumes:
