@@ -1,6 +1,6 @@
 "use client";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errorText, type CaseRow, type DocumentRow, type Extraction, type Page } from "@/lib/api";
 import { can, useMe } from "@/components/Shell";
 import DocumentVersions from "@/components/DocumentVersions";
@@ -33,6 +33,15 @@ export default function DocumentReview() {
   };
 
   const d = doc.data;
+  const inProgress = d?.status === "uploaded" || d?.status === "processing";
+  const reloadDoc = doc.reload;
+  // El procesamiento corre despues de la subida: sin esto la ficha queda en "uploaded" hasta recargar.
+  useEffect(() => {
+    if (!inProgress) return;
+    const timer = setInterval(reloadDoc, 2000);
+    return () => clearInterval(timer);
+  }, [inProgress, reloadDoc]);
+
   if (!d) return <ErrorBox message={doc.error} />;
   const target = Number(caseId || d.case_id || d.suggested_case_id || 0);
 
