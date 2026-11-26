@@ -81,6 +81,9 @@ def run_checks() -> list[Check]:
     checks.append(Check("Registro de organizaciones cerrado", OK if not s.allow_org_signup else WARN,
                         "ALLOW_ORG_SIGNUP=false" if not s.allow_org_signup else "ALLOW_ORG_SIGNUP=true: cualquiera puede crear una organizacion"))
 
+    checks.append(Check("MFA obligatorio (MFA_REQUIRED)", OK if s.mfa_required else WARN,
+                        "sin MFA solo se accede al perfil" if s.mfa_required else "MFA_REQUIRED=false: se puede operar solo con contrasena"))
+
     checks.append(Check("IP real tras el proxy (TRUSTED_PROXY_HOPS)", OK if s.trusted_proxy_hops >= 1 else WARN,
                         f"{s.trusted_proxy_hops} proxy(s) de confianza" if s.trusted_proxy_hops >= 1 else "0: el limite de intentos vera la IP del proxy"))
 

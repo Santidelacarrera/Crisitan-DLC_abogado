@@ -14,7 +14,7 @@ def production_like(monkeypatch):
     values = {
         "cookie_secure": True, "secret_key": "Zq7!vN2$kR9#xW4^mT6&yB8*cD1@fG3(hJ5)", "file_key": Fernet.generate_key().decode(),
         "database_url": "postgresql+psycopg://orbit_app:Un-Secreto-Largo-123@db:5432/orbit",
-        "allow_org_signup": False, "trusted_proxy_hops": 1, "redis_url": "redis://redis:6379/0",
+        "allow_org_signup": False, "mfa_required": True, "trusted_proxy_hops": 1, "redis_url": "redis://redis:6379/0",
         "clamav_host": "clamav", "process_inline": False, "llm_enabled": False, "llm_extraction_enabled": False,
         "metrics_token": None, "smtp_host": None,
     }
@@ -102,3 +102,16 @@ def test_secrets_are_read_from_files_and_an_environment_variable_wins(monkeypatc
 
     monkeypatch.setenv("SECRET_KEY", "e" * 40)
     assert Settings(_secrets_dir=tmp_path, _env_file=None).secret_key == "e" * 40
+
+
+def test_mfa_policy_blocks_business_routes_until_mfa_is_enabled(client, monkeypatch):
+    from tests.conftest import bootstrap, login
+    from tests.test_identity import _enable_mfa
+
+    bootstrap(client)
+    login(client)
+    monkeypatch.setattr(settings, "mfa_required", True)
+    assert client.get("/api/v1/cases").json()["detail"] == "mfa_setup_required"
+    assert client.get("/api/v1/auth/me").status_code == 200
+    _enable_mfa(client)
+    assert client.get("/api/v1/cases").status_code == 200

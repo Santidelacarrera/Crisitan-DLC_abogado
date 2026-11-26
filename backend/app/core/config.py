@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     session_minutes: int = 60 * 8
     allow_org_signup: bool = False
+    mfa_required: bool = False
     app_url: str = "http://localhost:3000"
     smtp_host: str | None = None
     smtp_port: int = 587
