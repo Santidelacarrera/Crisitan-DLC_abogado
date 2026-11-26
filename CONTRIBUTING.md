@@ -28,6 +28,12 @@ docker compose up -d db
 cd frontend; npm run e2e
 ```
 
+Todo lo que corre el CI de GitHub, en un solo comando (`-Container` agrega OCR y ClamAV reales; `-SkipE2E` omite el navegador):
+
+```powershell
+powershell -File infra/ci-local.ps1 -Container
+```
+
 Si una corrida se interrumpe, puede quedar un servidor ocupando el puerto: liberar 8300 y 3300 antes de repetir. Pruebas con servicios reales, opcionales: `LLM_LIVE_TEST=1` (proveedor del LLM, consume cuota), `EMBEDDINGS_TESTS=1` (descarga ~220 MB la primera vez), contenedor `clamav` levantado, Redis en el puerto 6380, y Tesseract (la imagen Docker del backend lo trae).
 
 ## Reglas que las pruebas hacen cumplir
