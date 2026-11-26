@@ -52,3 +52,13 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "Hay documentos que agotaron los reintentos de procesamiento y necesitan atencion"
+
+      - alert: OrbitDiskAlmostFull
+        # Disco lleno detiene PostgreSQL y las cargas; 10 % deja margen para actuar.
+        expr: |
+          node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}
+            / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"} < 0.10
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "Queda menos de 10 % de disco libre en el servidor"
