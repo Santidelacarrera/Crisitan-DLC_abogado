@@ -1,18 +1,18 @@
-# Roadmap y estado real (2026-11-26)
+# Roadmap y estado real (2026-11-27)
 
 **El CI de GitHub no se esta ejecutando:** desde el 18-nov GitHub no inicia los jobs por un problema de facturacion de la cuenta
 (pago fallido o limite de gasto). Mientras tanto, `powershell -File infra/ci-local.ps1 -Container` corre lo mismo en el equipo local;
 las cifras de abajo salen de esas ejecuciones locales. Al revisarlo aparecio que el job de frontend nunca podia pasar (`npm test` no
 existia): corregido.
 
-## Pruebas (2026-11-26, locales)
+## Pruebas (2026-11-27, locales)
 
 | Capa | Resultado | Notas |
 |---|---|---|
 | Backend (pytest) | 313 pasan, 20 omitidas | Las omitidas necesitan algo externo y se corrieron aparte, abajo. La clave del LLM (`LLM_LIVE_TEST=1`) es la unica que consume cuota. |
 | Servicios reales | Redis 4/4; embeddings mpnet 13/13 y reranker 2/2; contenedor con Tesseract 5.5 y ClamAV real 37/37 (OCR, antivirus, documentos, versiones) | Ejecutadas por separado: comparten la base `orbit_test` y no pueden correr a la vez. |
 | Frontend unitarias (Vitest) | 20 pasan | API (sesion vencida, MFA exigido), ingreso con MFA, rangos del calendario, formulario de expediente. |
-| Frontend E2E (Playwright + Chrome) | 8 de 8 | Cabeceras anti-enmarcado, ingreso, flujo completo del abogado, calendario, MFA con codigos de respaldo, restricciones de la secretaria, tablet y sin desborde a 375 px. Corre contra el build de produccion. |
+| Frontend E2E (Playwright + Chrome) | 10 de 10 | Cabeceras (anti-enmarcado y CSP con nonce, sin violaciones), ingreso, exportacion de datos de un cliente, redireccion por MFA exigido, flujo completo del abogado, calendario, MFA con codigos de respaldo, restricciones de la secretaria, tablet y sin desborde a 375 px. Corre contra el build de produccion. |
 | Dependencias | `npm audit --omit=dev`: 0; `pip-audit`: 0 | Next 16.4.6 cerro el `postcss` anidado de Next 15. |
 
 **Nada se probo con documentos reales de clientes ni con escaneos reales:** el OCR, las extracciones y los embeddings se midieron con documentos ficticios o generados.
@@ -36,6 +36,8 @@ Encontrado en la revision de codigo:
 - La calculadora del asistente devolvia "Infinity" como cifra citable (`0**-1`, desbordes).
 - La imagen del frontend fijaba la direccion de la API al construir sin recibirla (el comentario decia lo contrario), y sin `.dockerignore` un build desde un equipo de desarrollo copiaba su `node_modules`; la del backend podia incluir el cache de modelos (1 GB) y archivos de prueba.
 - Los estados se mostraban como codigos en ingles (`needs_review`, `draft`); en el telefono el menu podia ocultar la seccion activa.
+- La CSP de las paginas no limitaba los scripts: ahora lleva un nonce por peticion (`frontend/proxy.ts`), sin `unsafe-inline`.
+- `verify-restore.sh` comparaba contra la base en vivo y podia marcar diferencias por el trabajo posterior al respaldo: ahora el respaldo guarda el conteo de filas de la misma instantanea que el volcado.
 - Nuevo: `scripts/archive_audit.py` (archivado cifrado y verificado de auditoria antigua, con restauracion), secretos desde archivos (`SECRETS_DIR`), `infra/ci-local.ps1`, revision publica de proveedores judiciales y decision documentada sobre el cifrado del texto extraido.
 
 ## Estado por fase
