@@ -1,12 +1,11 @@
 const backend = process.env.BACKEND_URL ?? "http://localhost:8000";
 
 // La API ya envia estas cabeceras; las paginas las necesitan igual para que nadie pueda enmarcar la aplicacion (clickjacking).
-// La CSP se limita a lo que no exige nonces para los scripts de Next.
+// La CSP la pone proxy.ts, porque lleva un nonce distinto en cada peticion.
 const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "no-referrer" },
-  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'" },
 ];
 
 export default {
