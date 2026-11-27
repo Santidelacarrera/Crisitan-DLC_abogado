@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { LAWYER, SECRETARY, bootstrapOrganization, login, pdfWith, totp } from "./helpers";
 
@@ -7,11 +8,24 @@ test.beforeAll(async ({ request }) => {
   await bootstrapOrganization(request);
 });
 
-test("las paginas no se pueden enmarcar desde otro sitio", async ({ request }) => {
-  const headers = (await request.get("/login")).headers();
-  expect(headers["x-frame-options"]).toBe("DENY");
-  expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
-  expect(headers["x-content-type-options"]).toBe("nosniff");
+test("cabeceras: sin enmarcado y solo scripts con el nonce de la peticion", async ({ request, page }) => {
+  const first = (await request.get("/login")).headers();
+  expect(first["x-frame-options"]).toBe("DENY");
+  expect(first["x-content-type-options"]).toBe("nosniff");
+  const csp = first["content-security-policy"];
+  expect(csp).toContain("frame-ancestors 'none'");
+  expect(csp).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/);
+  expect(csp).not.toContain("unsafe-eval");
+  const second = (await request.get("/login")).headers()["content-security-policy"];
+  expect(second).not.toBe(csp);
+
+  // Si la CSP bloqueara los scripts de Next, la pagina no se hidrataria y el navegador lo reportaria.
+  const violations: string[] = [];
+  page.on("console", (m) => { if (m.text().includes("Content Security Policy")) violations.push(m.text()); });
+  await page.goto("/login");
+  await page.getByLabel("Correo").fill("x@e2e.cl");
+  await expect(page.getByLabel("Correo")).toHaveValue("x@e2e.cl");
+  expect(violations).toEqual([]);
 });
 
 test("ingreso: rechaza credenciales invalidas y entra con las correctas", async ({ page }) => {
@@ -72,6 +86,31 @@ test("flujo del abogado: cliente, expediente, documento, revision, aprobacion y 
   await expect(page.getByRole("link", { name: /Documento \d+, p\.1/ })).toBeVisible();
   await page.getByRole("button", { name: "Util" }).click();
   await expect(page.getByText("valoracion registrada (util)")).toBeVisible();
+});
+
+test("exportacion de datos de un cliente (Ley 21.719)", async ({ page }) => {
+  await login(page, LAWYER);
+  await page.goto("/clients");
+  const row = page.getByRole("row").filter({ hasText: "Cliente E2E SpA" });
+  const [download] = await Promise.all([page.waitForEvent("download"), row.getByRole("link", { name: "Exportar datos" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^cliente-\d+\.json$/);
+  const data = JSON.parse(await readFile((await download.path())!, "utf8"));
+  expect(data.client.name).toBe("Cliente E2E SpA");
+  expect(data.client).not.toHaveProperty("organization_id");
+  const exported = data.cases.find((c: { name: string }) => c.name === "Perez con Gonzalez E2E");
+  expect(exported.documents.map((d: { filename: string }) => d.filename)).toContain("resolucion.pdf");
+  expect(exported.documents[0]).not.toHaveProperty("storage_key");
+  expect(data.excluded.length).toBeGreaterThan(0);
+});
+
+test("MFA exigido: una respuesta mfa_setup_required lleva al perfil con el aviso", async ({ page }) => {
+  await login(page, LAWYER);
+  // El backend de esta serie corre sin MFA_REQUIRED (lo cubre pytest); aqui se simula su respuesta para probar la interfaz.
+  await page.route(/\/api\/v1\/cases/, (route) => route.fulfill({ status: 403, contentType: "application/json", body: '{"detail":"mfa_setup_required"}' }));
+  await page.goto("/cases");
+  await expect(page).toHaveURL(/\/profile\?mfa=required/);
+  await expect(page.getByText("Tu estudio exige la verificacion en dos pasos")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Configurar" })).toBeVisible();
 });
 
 test("calendario: un evento nuevo aparece en la vista semanal", async ({ page }) => {
@@ -147,6 +186,10 @@ test("la secretaria no ve ni puede hacer lo reservado al abogado", async ({ page
   await expect(secretaryPage.getByText("Usuarios y permisos")).toHaveCount(0);
   await expect(secretaryPage.getByText("Auditoria")).toHaveCount(0);
   await expect(secretaryPage.getByText("Judicial Intelligence")).toHaveCount(0);
+
+  await secretaryPage.goto("/clients");
+  await expect(secretaryPage.getByRole("cell", { name: "Cliente E2E SpA" })).toBeVisible();
+  await expect(secretaryPage.getByRole("link", { name: "Exportar datos" })).toHaveCount(0);
 
   await secretaryPage.goto("/cases");
   await expect(secretaryPage.getByRole("link", { name: "Perez con Gonzalez E2E" })).toBeVisible();
