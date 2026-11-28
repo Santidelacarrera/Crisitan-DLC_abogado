@@ -1,15 +1,15 @@
-# Roadmap y estado real (2026-11-27)
+# Roadmap y estado real (2026-11-28)
 
 **El CI de GitHub no se esta ejecutando:** desde el 18-nov GitHub no inicia los jobs por un problema de facturacion de la cuenta
 (pago fallido o limite de gasto). Mientras tanto, `powershell -File infra/ci-local.ps1 -Container` corre lo mismo en el equipo local;
 las cifras de abajo salen de esas ejecuciones locales. Al revisarlo aparecio que el job de frontend nunca podia pasar (`npm test` no
 existia): corregido.
 
-## Pruebas (2026-11-27, locales)
+## Pruebas (2026-11-28, locales)
 
 | Capa | Resultado | Notas |
 |---|---|---|
-| Backend (pytest) | 313 pasan, 20 omitidas | Las omitidas necesitan algo externo y se corrieron aparte, abajo. La clave del LLM (`LLM_LIVE_TEST=1`) es la unica que consume cuota. |
+| Backend (pytest) | 316 pasan, 20 omitidas | Las omitidas necesitan algo externo y se corrieron aparte, abajo. La clave del LLM (`LLM_LIVE_TEST=1`) es la unica que consume cuota. |
 | Servicios reales | Redis 4/4; embeddings mpnet 13/13 y reranker 2/2; contenedor con Tesseract 5.5 y ClamAV real 37/37 (OCR, antivirus, documentos, versiones) | Ejecutadas por separado: comparten la base `orbit_test` y no pueden correr a la vez. |
 | Frontend unitarias (Vitest) | 20 pasan | API (sesion vencida, MFA exigido), ingreso con MFA, rangos del calendario, formulario de expediente. |
 | Frontend E2E (Playwright + Chrome) | 10 de 10 | Cabeceras (anti-enmarcado y CSP con nonce, sin violaciones), ingreso, exportacion de datos de un cliente, redireccion por MFA exigido, flujo completo del abogado, calendario, MFA con codigos de respaldo, restricciones de la secretaria, tablet y sin desborde a 375 px. Corre contra el build de produccion. |
@@ -38,6 +38,9 @@ Encontrado en la revision de codigo:
 - Los estados se mostraban como codigos en ingles (`needs_review`, `draft`); en el telefono el menu podia ocultar la seccion activa.
 - La CSP de las paginas no limitaba los scripts: ahora lleva un nonce por peticion (`frontend/proxy.ts`), sin `unsafe-inline`.
 - `verify-restore.sh` comparaba contra la base en vivo y podia marcar diferencias por el trabajo posterior al respaldo: ahora el respaldo guarda el conteo de filas de la misma instantanea que el volcado.
+- Las fechas sin zona horaria se asumian en UTC (una "10:00" de Chile quedaba 3-4 horas corrida): ahora la API las rechaza con 422.
+- El correo solo funcionaba con STARTTLS (587): ahora tambien TLS directo (465), nunca sin cifrar.
+- La prueba E2E del calendario fallaba los sabados por la tarde (el evento caia en la semana siguiente).
 - Nuevo: `scripts/archive_audit.py` (archivado cifrado y verificado de auditoria antigua, con restauracion), secretos desde archivos (`SECRETS_DIR`), `infra/ci-local.ps1`, revision publica de proveedores judiciales y decision documentada sobre el cifrado del texto extraido.
 
 ## Estado por fase
