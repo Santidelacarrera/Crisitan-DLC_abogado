@@ -103,7 +103,7 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
 | `LOCKOUT_MINUTES` | No | Duracion del bloqueo (15). |
 | `APP_URL` | Con SMTP | URL publica del frontend, usada en el enlace de recuperacion. |
 | `SMTP_HOST` | No | Activa la recuperacion de contrasena por correo; sin el queda deshabilitada. |
-| `SMTP_PORT` | No | Puerto SMTP con STARTTLS (587). |
+| `SMTP_PORT` | No | 587 (STARTTLS, por defecto) o 465 (TLS directo). Nunca se envia sin cifrar. |
 | `SMTP_USER` | No | Usuario SMTP. |
 | `SMTP_PASSWORD` | No | Contrasena SMTP; guardarla como secreto. |
 | `SMTP_FROM` | No | Remitente. |
