@@ -88,3 +88,11 @@ def test_tasks_and_dashboard_use_real_data(lawyer):
     lawyer.post("/api/v1/events", json={"kind": "audiencia", "title": "Audiencia", "starts_at": iso(2)})
     d = lawyer.get("/api/v1/dashboard").json()
     assert d["pending_tasks"] == 1 and d["upcoming_hearings_7d"] == 1 and d["upcoming_deadlines_7d"] == 0
+
+
+def test_datetimes_without_timezone_are_rejected(lawyer):
+    # Sin zona, "10:00" seria ambiguo (Chile o UTC): la API exige el desfase en vez de adivinar.
+    r = lawyer.post("/api/v1/events", json={"kind": "reunion", "title": "Sin zona", "starts_at": "2026-12-01T10:00:00"})
+    assert r.status_code == 422
+    assert lawyer.get("/api/v1/events?start=2026-12-01T00:00:00").status_code == 422
+    assert lawyer.post("/api/v1/tasks", json={"title": "Sin zona", "due_at": "2026-12-01T10:00:00"}).status_code == 422
