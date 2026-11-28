@@ -15,8 +15,14 @@ class SmtpMailer:
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = settings.smtp_from, to, subject
         msg.set_content(body)
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as smtp:
-            smtp.starttls(context=ssl.create_default_context())
+        context = ssl.create_default_context()
+        # 465 es TLS desde el primer byte; cualquier otro puerto exige STARTTLS. Nunca se envia en texto plano.
+        if settings.smtp_port == 465:
+            smtp = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=15, context=context)
+        else:
+            smtp = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15)
+            smtp.starttls(context=context)
+        with smtp:
             if settings.smtp_user:
                 smtp.login(settings.smtp_user, settings.smtp_password or "")
             smtp.send_message(msg)
