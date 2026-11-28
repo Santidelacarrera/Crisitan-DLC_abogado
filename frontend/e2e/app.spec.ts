@@ -116,8 +116,9 @@ test("MFA exigido: una respuesta mfa_setup_required lleva al perfil con el aviso
 test("calendario: un evento nuevo aparece en la vista semanal", async ({ page }) => {
   await login(page, LAWYER);
   await page.goto("/calendar");
-  const when = new Date(Date.now() + 36 * 3600 * 1000);
-  const local = new Date(when.getTime() - when.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  // Hoy a mediodia: siempre cae en la semana y el mes visibles (sumar horas fallaba un sabado al pasar al lunes).
+  const now = new Date();
+  const local = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}T12:00`;
   await page.getByPlaceholder("Titulo").fill("Reunion con cliente E2E");
   await page.locator('input[type="datetime-local"]').fill(local);
   await page.getByRole("button", { name: "Agregar" }).first().click();
