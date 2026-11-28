@@ -1,8 +1,8 @@
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -23,8 +23,8 @@ EVENT_KINDS = "^(audiencia|comparecencia|reunion|alegato|vencimiento|recordatori
 class EventIn(BaseModel):
     kind: str = Field(pattern=EVENT_KINDS)
     title: str = Field(min_length=2, max_length=200)
-    starts_at: datetime
-    ends_at: datetime | None = None
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime | None = None
     all_day: bool = False
     case_id: int | None = None
     description: str | None = None
@@ -33,15 +33,15 @@ class EventIn(BaseModel):
 
 class EventPatch(BaseModel):
     title: str | None = Field(default=None, min_length=2, max_length=200)
-    starts_at: datetime | None = None
-    ends_at: datetime | None = None
+    starts_at: AwareDatetime | None = None
+    ends_at: AwareDatetime | None = None
     description: str | None = None
     remind_minutes_before: int | None = Field(default=None, ge=0, le=60 * 24 * 30)
 
 
 class TaskIn(BaseModel):
     title: str = Field(min_length=2, max_length=200)
-    due_at: datetime | None = None
+    due_at: AwareDatetime | None = None
     case_id: int | None = None
     assignee_id: int | None = None
 
@@ -66,10 +66,6 @@ def _get_event(db: Session, user: User, event_id: int) -> CalendarEvent:
     return event
 
 
-def _aware(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-
-
 @router.post("/events", status_code=status.HTTP_201_CREATED)
 def create_event(body: EventIn, user: User = Depends(require("calendar:write")), db: Session = Depends(get_db)):
     if body.case_id is not None:
@@ -78,7 +74,7 @@ def create_event(body: EventIn, user: User = Depends(require("calendar:write")),
     # Los plazos los revisa el abogado: lo que registra otra persona queda como sugerido.
     pending = body.kind == "vencimiento" and not is_lawyer
     data = body.model_dump()
-    data["starts_at"] = _aware(body.starts_at)
+    data["starts_at"] = body.starts_at
     event = CalendarEvent(
         organization_id=user.organization_id, created_by_id=user.id,
         status="suggested" if pending else "confirmed",
@@ -93,15 +89,15 @@ def create_event(body: EventIn, user: User = Depends(require("calendar:write")),
 
 @router.get("/events")
 def list_events(
-    start: datetime | None = None, end: datetime | None = None, case_id: int | None = None,
+    start: AwareDatetime | None = None, end: AwareDatetime | None = None, case_id: int | None = None,
     include_suggested: bool = False,
     user: User = Depends(require("cases:read")), db: Session = Depends(get_db),
 ):
     stmt = select(CalendarEvent).where(_visible_events(user))
     if start:
-        stmt = stmt.where(CalendarEvent.starts_at >= _aware(start))
+        stmt = stmt.where(CalendarEvent.starts_at >= start)
     if end:
-        stmt = stmt.where(CalendarEvent.starts_at < _aware(end))
+        stmt = stmt.where(CalendarEvent.starts_at < end)
     if case_id:
         stmt = stmt.where(CalendarEvent.case_id == case_id)
     if not include_suggested:
@@ -115,7 +111,7 @@ def update_event(event_id: int, body: EventPatch,
     event = _get_event(db, user, event_id)
     changes = body.model_dump(exclude_unset=True)
     for field, value in changes.items():
-        setattr(event, field, _aware(value) if isinstance(value, datetime) else value)
+        setattr(event, field, value)
     if event.kind == "vencimiento" and "cases:approve" not in user.permission_codes:
         event.status, event.confirmed_by_id = "suggested", None
     audit.record(db, "event.updated", org_id=user.organization_id, actor_id=user.id,

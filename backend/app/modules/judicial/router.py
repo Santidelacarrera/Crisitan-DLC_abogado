@@ -1,9 +1,9 @@
 import hashlib
 import re
-from datetime import date, datetime, timezone
+from datetime import date
 
 from fastapi import APIRouter, Depends, status
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -26,7 +26,7 @@ class MovementIn(BaseModel):
 
 
 class ImportIn(BaseModel):
-    observed_at: datetime
+    observed_at: AwareDatetime
     state: str | None = Field(default=None, max_length=80)
     caratula: str | None = Field(default=None, max_length=300)
     source_ref: str | None = Field(default=None, max_length=300)
@@ -49,7 +49,7 @@ def import_observation(
     user: User = Depends(require("judicial:query")), db: Session = Depends(get_db),
 ):
     case = get_case(db, user, case_id)
-    observed = body.observed_at if body.observed_at.tzinfo else body.observed_at.replace(tzinfo=timezone.utc)
+    observed = body.observed_at
     identifier = case.rol or case.rit or case.ruc
     query = JudicialQuery(organization_id=user.organization_id, case_id=case.id, user_id=user.id,
                           provider="manual_import", identifier=identifier, status="ok")
