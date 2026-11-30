@@ -51,7 +51,8 @@ services:
 
   clamav:
     profiles: ["av"]
-    image: clamav/clamav:1.5
+    # La variante Debian tambien existe para arm64 (la Alpine solo para amd64).
+    image: clamav/clamav-debian:1.5
     ports:
       - "3310:3310"
     volumes:
