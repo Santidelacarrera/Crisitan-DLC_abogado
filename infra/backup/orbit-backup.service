@@ -8,7 +8,7 @@ WorkingDirectory=/opt/orbit
 # La contrasena del respaldo vive en un archivo con permisos 600 propiedad de root, nunca en este archivo.
 EnvironmentFile=/etc/orbit/backup.env
 # Los documentos viven en el volumen del contenedor, no en el servidor: se copian desde el servicio api.
-Environment=KEEP_DAYS=30 COMPOSE_FILE=infra/prod/docker-compose.prod.yml FILES_SERVICE=api FILES_DIR=/data/storage
+Environment=KEEP_DAYS=30 COMPOSE_PROJECT_NAME=orbit COMPOSE_FILE=infra/prod/docker-compose.prod.yml COMPOSE_ENV_FILES=infra/prod/.env.prod FILES_SERVICE=api FILES_DIR=/data/storage
 ExecStart=/opt/orbit/infra/backup/backup.sh /var/backups/orbit
 # Copia fuera del servidor (ajustar el destino; no probado aqui):
 # ExecStartPost=/usr/bin/rclone sync /var/backups/orbit remoto:orbit-respaldos
