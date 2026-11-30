@@ -47,6 +47,9 @@ def live(monkeypatch):
     monkeypatch.setattr(settings, "llm_base_url", env["LLM_BASE_URL"])
     monkeypatch.setattr(settings, "llm_model", os.environ.get("LLM_LIVE_MODEL") or env["LLM_MODEL"])
     monkeypatch.setattr(settings, "llm_api_key", env["LLM_API_KEY"])
+    # Como en produccion: Gemini 3+ razona y no admite bien temperatura 0, y su tope de salida incluye el razonamiento.
+    monkeypatch.setattr(settings, "llm_reasoning_effort", env.get("LLM_REASONING_EFFORT") or None)
+    monkeypatch.setattr(settings, "llm_max_output_tokens", int(env.get("LLM_MAX_OUTPUT_TOKENS") or 4096))
     # Las cuentas gratuitas limitan tokens por minuto: en pruebas se espera lo que pida el proveedor en vez de reiniciar la consulta.
     monkeypatch.setattr("app.modules.assistant.llm.MAX_RETRY_WAIT_SECONDS", 65)
     return OpenAICompatibleClient()
@@ -138,6 +141,7 @@ def test_real_model_resolves_paraphrases_by_reformulating_searches(corpus, live,
 
 def test_real_model_says_there_is_no_evidence_instead_of_inventing(corpus, live):
     result = ask_live(lawyer_id(), "Que dice el contrato de compraventa de vehiculo sobre la patente?", live)
+    print("\nRespuesta:", result["answer"], "\nTraza:", result["trace"])
     assert result["grounded"] is False
     assert any(w in result["answer"].lower() for w in ("no encontr", "no hay", "no existe", "no se encontr", "sin evidencia", "no aparece", "no dispongo", "no tengo", "no figura",
                                                               "no se registra", "no pude", "ningun", "no cuent")), result["answer"]

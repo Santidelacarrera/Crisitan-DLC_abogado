@@ -16,10 +16,12 @@ os.environ.setdefault("FILE_KEY", "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
 os.environ["STORAGE_DIR"] = "storage_test"
 # Las pruebas nunca deben heredar secretos ni proveedores del backend/.env del desarrollador (clave real del LLM, SMTP).
 for name in ("LLM_API_KEY", "ANTHROPIC_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "SMTP_HOST", "SMTP_PASSWORD",
-             "CLAMAV_HOST", "REDIS_URL", "METRICS_TOKEN", "FILE_KEY_PREVIOUS"):
+             "CLAMAV_HOST", "REDIS_URL", "METRICS_TOKEN", "FILE_KEY_PREVIOUS", "LLM_REASONING_EFFORT",
+             "LLM_FALLBACK_BASE_URL", "LLM_FALLBACK_API_KEY", "LLM_FALLBACK_MODEL"):
     os.environ[name] = ""
 os.environ["LLM_PROVIDER"] = "anthropic"
 os.environ["LLM_ENABLED"] = "false"
+os.environ["LLM_MAX_OUTPUT_TOKENS"] = "4096"
 
 import pytest
 from alembic import command
@@ -29,7 +31,10 @@ from sqlalchemy import create_engine, text
 
 from app.core.mail import get_mailer
 from app.main import app
+from app.modules.assistant import llm as llm_module
 
+# Las pruebas de fallas del proveedor no esperan el reintento por sobrecarga.
+llm_module.OVERLOAD_RETRY_SECONDS = 0
 PASSWORD = "clave-segura-123"
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 admin_engine = create_engine(ADMIN_URL)
