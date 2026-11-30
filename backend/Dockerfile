@@ -10,8 +10,8 @@ COPY pyproject.toml ./
 RUN mkdir app && touch app/__init__.py     && pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir ".${INSTALL_EXTRAS}"
 COPY . .
 RUN pip install --no-cache-dir --no-deps --force-reinstall .
-# El volumen de documentos se monta en /data/storage: si la carpeta no existe en la imagen, Docker la crea como root
+# Los volumenes se montan en /data/storage (documentos) y /data/models (modelo de embeddings): si la carpeta no existe en la imagen, Docker la crea como root
 # y la API (usuario orbit) no puede guardar archivos. Un volumen nuevo hereda este dueno.
-RUN useradd -m orbit && mkdir -p /data/storage && chown -R orbit /app /data
+RUN useradd -m orbit && mkdir -p /data/storage /data/models && chown -R orbit /app /data
 USER orbit
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
