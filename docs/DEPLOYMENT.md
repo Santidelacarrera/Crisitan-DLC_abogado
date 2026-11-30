@@ -155,7 +155,27 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
   y solo entonces las borra, dejando `audit.archived` con cantidad y sha256. Exige un corte de al menos 365 dias; el plazo real lo
   decide el estudio. `--restore <archivo>` las devuelve sin duplicar. El archivo pasa a ser la unica copia una vez que los respaldos
   antiguos se purgan: guardarlo fuera del servidor junto con la clave.
-- **Actualizar:** construir imagenes nuevas, correr `alembic upgrade head` con el propietario y reiniciar API y worker.
+- **Actualizar:** `infra/prod/deploy.sh deploy@<servidor>` sube `origin/main` con `git archive`, construye, respalda, migra,
+  reinicia y corre `app.preflight`. No toca `.env.prod` ni `alertmanager.yml` del servidor.
+
+## Servidor en Google Cloud (desplegado el 2026-11-30)
+
+Primera instalacion real, hecha con estos pasos (repetibles para otro servidor):
+
+1. Proyecto dedicado con facturacion y la API de Compute. VM `e2-standard-4` (4 vCPU, 16 GB) en `southamerica-west1-a` (Santiago),
+   Ubuntu 24.04, disco `pd-balanced` de 100 GB (Google lo cifra en reposo), Shielded VM, proteccion contra borrado, IP externa fija y
+   `block-project-ssh-keys`. Firewall de la nube: 22, 80 y 443; se borro `default-allow-rdp`.
+2. `sudo bash infra/prod/server-setup.sh deploy`: actualizaciones automaticas de seguridad, Docker oficial, ufw, fail2ban, SSH solo con llave.
+3. Codigo con `git archive` en `/opt/orbit` (el servidor no tiene acceso al repositorio). Secretos generados en el servidor, nunca
+   copiados desde un equipo: `infra/prod/.env.prod` (600), `/etc/orbit/backup.env` (600, root), `infra/monitoring/metrics_token`
+   y `alertmanager_smtp_password` (640, grupo 65534: Prometheus y Alertmanager corren como `nobody`).
+4. Rol `orbit_app` creado con su contrasena antes de las migraciones (la 0008 le da los permisos), `alembic upgrade head`, `up -d`,
+   `app.preflight`: 0 fallos, 0 avisos.
+5. Respaldo con `orbit-backup.timer` (necesita `COMPOSE_PROJECT_NAME`, `COMPOSE_FILE` y `COMPOSE_ENV_FILES`, ya en el `.service`)
+   y `verify-restore.sh` correcto.
+
+Sin dominio propio se uso `<ip-con-guiones>.sslip.io` (resuelve a la IP; Let's Encrypt emitio el certificado). Al tener el dominio:
+registro A a la IP, cambiar `DOMAIN` en `.env.prod` y `docker compose ... up -d caddy api worker`.
 
 ## Antes de usarlo con datos reales
 
