@@ -60,6 +60,7 @@ Encontrado en la revision de codigo:
 
 - **Rendimiento** (`docs/PERFORMANCE.md`): 4 procesos, 20 usuarios simultaneos: 159-193 peticiones/s, p50 de 41-76 ms y p95 de 120-390 ms (variacion de hasta 2x entre corridas).
 - **Asistente con LLM real**: consultas previstas 12/12, formulaciones naturales 3-4/5 (reglas: 1/5), parafrasis 3/4 (solo texto: 0/4).
+- **Asistente sin LLM con preguntas libres** (`understand.py`, 20 preguntas de `ROUTING_NATURAL`): 17/20 con el modelo local; 20/20 por palabras comunes (ejemplos escritos viendo el banco: cota optimista).
 - **Embeddings locales (mpnet)**: vocabulario del documento 12/12; parafrasis 4/4 en los 3 primeros (3/4 en el primero); una de tres preguntas sin evidencia devuelve un resultado semantico aproximado, marcado como tal.
 - **Banco de analisis documental con LLM** (`gpt-oss-20b`): 7/11; 2 fallos son preguntas de aclaracion, 1 de contexto y 1 error real (suma de un anexo presentada como total del contrato).
 - **Extraccion con LLM**: 16 de 17 datos esperados y 0 incorrectos tras las defensas, sobre 5 documentos ficticios.
@@ -70,7 +71,8 @@ Encontrado en la revision de codigo:
 **Tuyo (datos, decisiones, cuentas)**
 1. Regularizar la facturacion de GitHub para que el CI vuelva a ejecutarse.
 2. Escaneos reales de prueba (pueden ir anonimizados) para validar el OCR y las extracciones fuera del laboratorio.
-3. Decidir, con asesoria legal, si el modo LLM, la extraccion con LLM y la busqueda en fuentes publicas pueden usarse con datos de clientes; el plazo de retencion de la memoria del asistente y de la auditoria; y como atender solicitudes de supresion de datos (el acceso y la portabilidad ya existen). Hoy el LLM y la busqueda publica estan apagados.
+3. Probar el asistente y la extraccion con Gemini real (`gemini-4-hydrogen` por la API compatible con OpenAI): hoy solo esta probado con transporte simulado; Groq si se probo con la API real. Para medirlo: `LLM_LIVE_TEST=1` con `LLM_BASE_URL`/`LLM_MODEL` de Gemini en `backend/.env`.
+3b. Decidir, con asesoria legal, si el modo LLM, la extraccion con LLM y la busqueda en fuentes publicas pueden usarse con datos de clientes; el plazo de retencion de la memoria del asistente y de la auditoria; y como atender solicitudes de supresion de datos (el acceso y la portabilidad ya existen). Hoy el LLM y la busqueda publica estan apagados.
 4. Revocar la clave de Groq compartida en el chat y crear otra.
 5. Enviar (tras revisarla) la solicitud a la Corporacion Administrativa; si se considera un proveedor tercero, enviarle las preguntas de `docs/JUDICIAL_INTEGRATION.md`.
 6. Revision legal con `docs/legal/` y una auditoria de seguridad independiente.
