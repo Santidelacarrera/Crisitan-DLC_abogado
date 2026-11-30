@@ -32,20 +32,7 @@ def plan(message: str) -> Plan | None:
             return Plan("search_documents", {"query": m.group(1).strip(" ?.")})
 
     if re.search(r"(audiencia|reuni[oó]n|vencimiento|qu[eé] tengo|agenda)", text):
-        kind = next((k for k, w in (("audiencia", "audiencia"), ("vencimiento", "vencimiento"),
-                                    ("reunion", "reuni")) if w in text), None)
-        if "mañana" in text or "manana" in text:
-            start, end = _day_range(1)
-        elif "hoy" in text:
-            start, end = _day_range(0)
-        elif "semana" in text:
-            start, end = _day_range(0, 7)
-        else:
-            start, end = _day_range(0, 30)
-        args = {"start": start.isoformat(), "end": end.isoformat()}
-        if kind:
-            args["kind"] = kind
-        return Plan("list_events", args)
+        return Plan("list_events", events_args(text))
 
     if re.search(r"tareas?\b", text):
         return Plan("pending_tasks", {})
@@ -54,11 +41,31 @@ def plan(message: str) -> Plan | None:
         return Plan("search_documents", {"query": m.group(1).strip(" ?.")})
 
     if re.search(r"cu[aá]nt[ao]s.*(causas|expedientes)", text):
-        args = {}
-        for materia in ("civil", "familia", "comercial", "laboral", "penal"):
-            if materia in text:
-                args["materia"] = materia
-        if "activ" in text:
-            args["admin_state"] = "active"
-        return Plan("count_cases", args)
+        return Plan("count_cases", count_args(text))
     return None
+
+
+def events_args(text: str) -> dict:
+    kind = next((k for k, w in (("audiencia", "audiencia"), ("vencimiento", "vencimiento"), ("reunion", "reuni")) if w in text), None)
+    if "mañana" in text or "manana" in text:
+        start, end = _day_range(1)
+    elif "hoy" in text:
+        start, end = _day_range(0)
+    elif "semana" in text:
+        start, end = _day_range(0, 7)
+    else:
+        start, end = _day_range(0, 30)
+    args = {"start": start.isoformat(), "end": end.isoformat()}
+    if kind:
+        args["kind"] = kind
+    return args
+
+
+def count_args(text: str) -> dict:
+    args = {}
+    for materia in ("civil", "familia", "comercial", "laboral", "penal"):
+        if materia in text:
+            args["materia"] = materia
+    if "activ" in text:
+        args["admin_state"] = "active"
+    return args

@@ -43,11 +43,36 @@ ROUTING = [
     ("hazme la cronologia del expediente 2", "case_chronology"),
 ]
 
-# Formulaciones naturales que el enrutador por reglas no entiende; las resolveria el modo LLM.
+# Formulaciones naturales que las reglas fijas (planner.py) no entienden; las resuelve understand.py (sin LLM) o el modo LLM.
 ROUTING_HARD = [
     ("Resumeme el estado general de mis causas", "count_cases"),
     ("En que fecha es mi proxima audiencia?", "list_events"),
     ("Que me falta hacer?", "pending_tasks"),
     ("Donde dice algo sobre peritos?", "search_documents"),
     ("Que ha pasado en la causa de los Olmos?", "case_chronology"),
+]
+
+# Preguntas libres para understand.py: la accion esperada, sin depender de frases fijas. "unsupported" = lo que el modo sin
+# LLM no hace (redactar, opinar) y debe decirlo en vez de elegir una herramienta parecida.
+ROUTING_NATURAL = [
+    ("como va lo de perez", "case_overview"),
+    ("en que esta el juicio de la constructora", "case_overview"),
+    ("quienes son las partes en el caso soto", "case_overview"),
+    ("muestrame los papeles que tenemos de rojas", "list_documents"),
+    ("que escritos hay en la causa de munoz", "list_documents"),
+    ("leeme la sentencia", "read_document"),
+    ("que dice el contrato de arriendo", "read_document"),
+    ("cuanta plata le deben a gonzalez segun el contrato", "extract_numbers"),
+    ("cual es el monto del finiquito", "extract_numbers"),
+    ("cuanto hay que pagar por la indemnizacion", "extract_numbers"),
+    ("que ha pasado en la causa de los olmos", "case_chronology"),
+    ("historial de movimientos del expediente C-1234-2023", "case_chronology"),
+    ("tengo algo manana", "list_events"),
+    ("cuando es mi proxima audiencia", "list_events"),
+    ("que me falta por hacer", "pending_tasks"),
+    ("cuantos juicios laborales tenemos", "count_cases"),
+    ("donde dice algo sobre peritos", "search_documents"),
+    ("en que documento aparece la clausula de multa", "search_documents"),
+    ("redacta un escrito de apelacion", "unsupported"),
+    ("que estrategia me recomiendas para este caso", "unsupported"),
 ]

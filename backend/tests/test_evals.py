@@ -111,12 +111,12 @@ def test_routing_accuracy_and_known_limits(capsys):
     accuracy = len(correct) / len(ROUTING)
     with capsys.disabled():
         print(f"\n[routing] precision={accuracy:.2f} ({len(correct)}/{len(ROUTING)}); "
-              f"formulaciones naturales resueltas: {len(hard_correct)}/{len(ROUTING_HARD)} (las cubriria el modo LLM)")
+              f"formulaciones naturales resueltas: {len(hard_correct)}/{len(ROUTING_HARD)} (las cubre understand.py o el modo LLM)")
         for q, t in ROUTING:
             if outcome(q) != t:
                 print(f"  fallo: {q!r} -> {outcome(q)} (esperada {t})")
     assert accuracy >= MIN_ROUTING_ACCURACY
-    assert len(hard_correct) <= 1, "el enrutador ya resuelve estas: muevelas a ROUTING"
+    assert len(hard_correct) <= 1, "las reglas fijas ya resuelven estas: muevelas a ROUTING"
     assert plan("hazme un cafe") is None
 
 

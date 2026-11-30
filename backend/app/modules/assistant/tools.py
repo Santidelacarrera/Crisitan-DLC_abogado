@@ -151,7 +151,8 @@ def _in_case(case_id: int):
 
 
 def _words(query: str) -> list[str]:
-    return [w for w in re.findall(r"\w+", query.lower()) if w not in STOPWORDS and len(w) >= 2]
+    # Con guiones: un rol (C-1234-2023) se compara entero con la columna rol.
+    return [w for w in re.findall(r"\w+(?:-\w+)*", query.lower()) if w not in STOPWORDS and len(w) >= 2]
 
 
 def _find_cases(db: Session, user: User, a: FindCasesArgs) -> dict:
