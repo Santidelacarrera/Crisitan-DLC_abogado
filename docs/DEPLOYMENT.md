@@ -12,7 +12,7 @@ validado: faltan auditoria externa, politica de retencion y revision legal (ver 
 | Worker | misma imagen, `python -m app.workers.reminders` | Cola de documentos cada 3 s; recordatorios y reproceso de atascados cada 60 s. |
 | Frontend | `npm run build && npm start` en `frontend/` | Next.js; reenvia `/api` al backend con `BACKEND_URL`. |
 | Proxy inverso | Caddy, nginx u otro | Termina TLS. La aplicacion no sirve HTTPS. |
-| ClamAV (opcional) | `clamav/clamav:1.5` (perfil `av`) | Escanea cada carga. Tarda unos minutos en descargar firmas la primera vez. |
+| ClamAV (opcional) | `clamav/clamav-debian:1.5` (perfil `av`; tambien arm64) | Escanea cada carga. Tarda unos minutos en descargar firmas la primera vez. |
 | Prometheus (opcional) | `prom/prometheus` (perfil `monitoring`) | Usa `infra/monitoring/`: scrape de `/api/metrics` y 8 alertas (API caida, errores 5xx, latencia, fuerza bruta, limite de intentos, disco casi lleno, cola de documentos detenida). Conectar un Alertmanager para recibirlas. |
 | Redis | `redis:7-alpine` | Limite de intentos compartido (`REDIS_URL`). Opcional con un solo proceso. |
 
@@ -158,9 +158,9 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
 - **Actualizar:** `infra/prod/deploy.sh deploy@<servidor>` sube `origin/main` con `git archive`, construye, respalda, migra,
   reinicia y corre `app.preflight`. No toca `.env.prod` ni `alertmanager.yml` del servidor.
 
-## Servidor en Google Cloud (desplegado el 2026-11-30)
+## Ensayo en Google Cloud (2026-11-30, servidor ya borrado)
 
-Primera instalacion real, hecha con estos pasos (repetibles para otro servidor):
+Primera instalacion en un servidor real; se borro despues por costo (~US$158/mes + IVA en Santiago). Los pasos sirven para cualquier VM con Ubuntu 24.04:
 
 1. Proyecto dedicado con facturacion y la API de Compute. VM `e2-standard-4` (4 vCPU, 16 GB) en `southamerica-west1-a` (Santiago),
    Ubuntu 24.04, disco `pd-balanced` de 100 GB (Google lo cifra en reposo), Shielded VM, proteccion contra borrado, IP externa fija y
