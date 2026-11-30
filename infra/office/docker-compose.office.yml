@@ -10,6 +10,18 @@ services:
     ports: !override
       - "127.0.0.1:8080:80"
 
+  # Busqueda por significado con un modelo que corre en este PC (ningun texto sale); el modelo (~1 GB) se descarga una vez.
+  api:
+    build:
+      args: {INSTALL_EXTRAS: "[embeddings]"}
+    volumes:
+      - models:/data/models
+  worker:
+    build:
+      args: {INSTALL_EXTRAS: "[embeddings]"}
+    volumes:
+      - models:/data/models
+
   # El monitoreo es para servidores Linux con alguien que reciba alertas; node-exporter ni siquiera arranca en Docker Desktop.
   prometheus:
     profiles: [monitoreo]
@@ -17,3 +29,6 @@ services:
     profiles: [monitoreo]
   node-exporter:
     profiles: [monitoreo]
+
+volumes:
+  models:

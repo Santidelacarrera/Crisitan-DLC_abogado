@@ -25,11 +25,14 @@ iniciada (se puede bloquear la pantalla con Windows + L; la app sigue funcionand
 
 1. Descomprimir `orbit-legal.zip` en `C:\OrbitLegal` (una ruta sin espacios ni acentos).
 2. Abrir `C:\OrbitLegal\infra\office` y hacer doble clic en **instalar.cmd**.
-3. La primera vez tarda 10 a 20 minutos. Si Tailscale muestra un enlace para activar HTTPS, abrirlo, activarlo y volver a
+3. La primera vez tarda 15 a 30 minutos (descarga tambien el modelo de busqueda, ~1 GB). Si Tailscale muestra un enlace para activar HTTPS, abrirlo, activarlo y volver a
    hacer doble clic en `instalar.cmd`.
-4. Al final pide los datos del primer usuario (el abogado): nombre del estudio, nombre, correo y una contrasena de 12
+4. Pregunta si se activa la **IA externa** (ver abajo). Si se responde que si, pide dos claves (Enter vacio omite una):
+   - **Gemini** (principal): crearla en https://aistudio.google.com/apikey con la cuenta que tiene los creditos.
+   - **Groq** (respaldo gratis): crearla en https://console.groq.com/keys (no pide tarjeta).
+5. Al final pide los datos del primer usuario (el abogado): nombre del estudio, nombre, correo y una contrasena de 12
    caracteres o mas.
-5. Muestra la direccion de la app, del tipo `https://nombre-del-pc.algo.ts.net`.
+6. Muestra la direccion de la app, del tipo `https://nombre-del-pc.algo.ts.net`.
 
 **Muy importante:** copiar `infra\office\.env.office` y `infra\office\respaldo.env` a un pendrive guardado en un lugar seguro.
 Ahi estan las claves que cifran los documentos y los respaldos: si el PC se pierde y no estan esas claves, no se puede recuperar nada.
@@ -44,6 +47,28 @@ Ahi estan las claves que cifran los documentos y los respaldos: si el PC se pier
 Otros usuarios (por ejemplo la secretaria) se crean desde la pantalla **Usuarios** de la app. Para entrar desde su propio
 dispositivo necesitan Tailscale: se invitan desde https://login.tailscale.com/admin/users (el plan gratis permite 3 usuarios),
 o se comparte solo este PC con ellos desde el menu `...` > Share.
+
+## Inteligencia artificial
+
+- **Busqueda por significado (siempre activa):** encuentra documentos aunque no se usen las mismas palabras ("despido" encuentra
+  "termino de la relacion laboral"). Corre en este PC; ningun texto sale.
+- **Asistente sin IA externa (siempre activo):** entiende preguntas escritas de cualquier forma ("como va lo de Perez",
+  "cuanta plata dice el contrato de arriendo", "tengo algo manana") y muestra el resumen de la causa, sus documentos, el texto
+  de un documento, sus montos y fechas, la cronologia, la agenda o las tareas. Si hay varias causas posibles, pregunta cual.
+  No redacta, no opina ni analiza.
+- **IA externa (opcional):** el asistente razona como un abogado de apoyo: decide que causas y documentos revisar, los lee
+  completos, calcula con calculadora, compara versiones, separa hechos (con documento y pagina) de su analisis y dice lo que no
+  esta en los documentos. La lectura de documentos detecta mas datos, que siempre quedan como sugeridos hasta confirmarlos.
+  - Usa **Gemini** (`gemini-4-hydrogen`, se paga con los creditos de la cuenta de Google) y, si falla o se agotan los
+    creditos, **Groq** (gratis con limite diario). Si ambos fallan, sigue el asistente sin IA externa.
+  - Costo aproximado con Gemini: US$0,02 a 0,15 por pregunta segun cuanto lea (estimado, no medido). El gasto se ve en Google
+    AI Studio; en Google Cloud Billing se puede crear una alerta de presupuesto. Para mas capacidad de analisis se puede cambiar `LLM_MODEL=gemini-4-neon` (el doble
+    de caro) en `.env.office` y volver a ejecutar `instalar.cmd`.
+  - Lo que se envia: la pregunta y el texto de las causas y documentos que el asistente consulta, y el texto de cada documento
+    nuevo al leerlo. RUT, correos y celulares se reemplazan por marcadores antes de enviarlos; los nombres de personas no.
+    Google no usa para entrenar los datos de cuentas pagadas; el plan gratis de Gemini si, por eso se usa con creditos.
+  - Para cambiar la decision o las claves: abrir `infra\office\.env.office` con el Bloc de notas, borrar las lineas que
+    empiezan con `LLM_`, guardar y volver a hacer doble clic en `instalar.cmd`; preguntara de nuevo.
 
 ## Respaldos
 

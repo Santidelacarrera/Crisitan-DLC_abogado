@@ -3,6 +3,7 @@
 # -Dominio es para probar en otro equipo (por ejemplo -Dominio localhost): no toca Tailscale, el respaldo programado ni la energia.
 param([string]$Dominio)
 $ErrorActionPreference = "Stop"
+$real = -not $Dominio
 
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $envFile = "$PSScriptRoot\.env.office"
@@ -26,6 +27,21 @@ function Write-NoBom([string]$path, [string]$text) { [IO.File]::WriteAllText($pa
 # Solo el usuario actual puede leer los archivos con secretos.
 function Protect-File([string]$path) { icacls $path /inheritance:r /grant:r "$($env:USERNAME):(M)" | Out-Null }
 
+# Pide una clave (sin mostrarla) y la prueba contra el proveedor; Enter vacio la omite.
+function Read-ApiKey([string]$name, [string]$baseUrl, [string]$where) {
+    Write-Host "Clave de $name (se crea en $where). Pegala y presiona Enter; Enter vacio para omitir."
+    while ($true) {
+        $key = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR(
+            (Read-Host "Clave de $name" -AsSecureString))).Trim()
+        if (-not $key) { return $null }
+        try {
+            Invoke-RestMethod -Uri "$baseUrl/models" -Headers @{ Authorization = "Bearer $key" } | Out-Null
+            return $key
+        }
+        catch { Write-Host "$name rechazo la clave ($($_.Exception.Message)). Revisala y vuelve a pegarla." }
+    }
+}
+
 Write-Host "== Revisando requisitos"
 docker info --format "{{.ServerVersion}}" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Docker Desktop no esta corriendo. Abrelo, espera a que diga 'Engine running' y vuelve a ejecutar." }
@@ -42,22 +58,50 @@ if (-not (Test-Path $envFile)) {
     Write-Host "== Generando secretos (solo la primera vez)"
     $fileKey = [Convert]::ToBase64String((New-Secret 32)).Replace("+", "-").Replace("/", "_")
     Write-NoBom $envFile (@(
-        "DOMAIN=$Dominio",
         "POSTGRES_PASSWORD=$(Get-Hex 24)",
         "ORBIT_APP_PASSWORD=$(Get-Hex 24)",
         "SECRET_KEY=$(Get-Hex 32)",
         "FILE_KEY=$fileKey",
-        "METRICS_TOKEN=$(Get-Hex 24)",
-        "API_WORKERS=2",
-        "NOTIFY_EMAIL=false"
+        "METRICS_TOKEN=$(Get-Hex 24)"
     ) -join "`n")
     Protect-File $envFile
 }
-else {
-    # Si el PC cambia de nombre en Tailscale, la app debe conocer su nueva direccion.
-    $current = Get-Content $envFile
-    Write-NoBom $envFile ((($current | Where-Object { $_ -notmatch "^DOMAIN=" }) + "DOMAIN=$Dominio") -join "`n")
+# Si el PC cambia de nombre en Tailscale, la app debe conocer su nueva direccion.
+$lines = @(Get-Content $envFile | Where-Object { $_ -notmatch "^DOMAIN=" }) + "DOMAIN=$Dominio"
+# Se agregan los ajustes que falten (tambien en instalaciones anteriores) sin cambiar los que ya estan.
+# Un solo proceso de API basta para pocos usuarios, y cada proceso carga su copia del modelo de embeddings (~1 GB de RAM).
+$defaults = [ordered]@{ API_WORKERS = "1"; NOTIFY_EMAIL = "false"; EMBEDDINGS_ENABLED = "true"; EMBEDDINGS_CACHE_DIR = "/data/models" }
+foreach ($k in $defaults.Keys) { if (-not ($lines -match "^$k=")) { $lines += "$k=$($defaults[$k])" } }
+
+if ($real -and -not ($lines -match "^LLM_ENABLED=")) {
+    Write-Host ""
+    Write-Host "== IA externa (opcional, se pregunta una sola vez)"
+    Write-Host "Hace que el asistente razone: entiende cualquier pregunta, lee las causas y documentos completos, compara y"
+    Write-Host "analiza; y que la lectura de documentos detecte mas datos (siempre quedan como sugeridos)."
+    Write-Host "Principal: Gemini (con creditos; Google no usa estos datos para entrenar). Respaldo: Groq (gratis, limite diario)."
+    Write-Host "Si ambos fallan, el asistente sigue funcionando sin IA externa."
+    Write-Host "El texto de las preguntas, causas y documentos consultados se envia al proveedor. RUT, correos y celulares se"
+    Write-Host "ocultan antes de enviarlos; los nombres de personas no."
+    if ((Read-Host "Activar la IA externa? (s/n)") -match "^[sS]") {
+        $gemini = Read-ApiKey "Gemini" "https://generativelanguage.googleapis.com/v1beta/openai" "https://aistudio.google.com/apikey"
+        $groq = Read-ApiKey "Groq" "https://api.groq.com/openai/v1" "https://console.groq.com/keys"
+    }
+    $providers = @()
+    # Gemini primero: mejor razonamiento y, al pagar con creditos, sus datos no se usan para entrenar.
+    if ($gemini) { $providers += , @("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-4-hydrogen", $gemini) }
+    if ($groq) { $providers += , @("https://api.groq.com/openai/v1", "openai/gpt-oss-120b", $groq) }
+    if ($providers.Count -gt 0) {
+        $lines += "LLM_ENABLED=true", "LLM_PROVIDER=openai_compatible", "LLM_REASONING_EFFORT=high", "LLM_EXTRACTION_ENABLED=true",
+            "LLM_BASE_URL=$($providers[0][0])", "LLM_MODEL=$($providers[0][1])", "LLM_API_KEY=$($providers[0][2])"
+        if ($providers.Count -gt 1) {
+            $lines += "LLM_FALLBACK_BASE_URL=$($providers[1][0])", "LLM_FALLBACK_MODEL=$($providers[1][1])", "LLM_FALLBACK_API_KEY=$($providers[1][2])"
+        }
+        # El limite por minuto de Groq gratis no admite documentos largos; Gemini si.
+        if ($gemini) { $lines += "LLM_EXTRACTION_MAX_CHARS=12000", "LLM_EXTRACTION_MAX_WINDOWS=4", "LLM_MAX_OUTPUT_TOKENS=16000" }
+    }
+    else { $lines += "LLM_ENABLED=false" }
 }
+Write-NoBom $envFile ($lines -join "`n")
 if (-not (Test-Path $backupEnv)) {
     Write-NoBom $backupEnv "BACKUP_PASSPHRASE=$(Get-Hex 32)"
     Protect-File $backupEnv
@@ -83,7 +127,6 @@ Invoke-Checked "migraciones" { Invoke-Compose run --rm --no-deps api alembic upg
 Invoke-Checked "arranque" { Invoke-Compose up -d --remove-orphans }
 Invoke-Checked "verificacion previa" { Invoke-Compose run --rm --no-deps api python -m app.preflight }
 
-$real = -not $PSBoundParameters.ContainsKey("Dominio")
 if ($real) {
     Write-Host "== Publicando la app dentro de Tailscale (HTTPS)"
     # La primera vez Tailscale puede pedir activar HTTPS en su panel: abre el enlace que muestre y vuelve a ejecutar.
