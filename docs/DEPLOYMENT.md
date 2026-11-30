@@ -129,7 +129,10 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
 | `LLM_EXTRACTION_MAX_CHARS` | No | Caracteres del documento enviados al modelo para la extraccion (6000): acota el costo y la cuota por minuto del proveedor; el resto no se analiza. |
 | `LLM_EXTRACTION_MAX_WINDOWS` | No | Cuantos trozos de `LLM_EXTRACTION_MAX_CHARS` se envian por documento (1). Subirlo analiza documentos largos completos a cambio de mas datos enviados y mas cuota. |
 | `LLM_PSEUDONYMIZE_PII` | No | Reemplaza RUT, correos y celulares por marcadores (`[RUT_1]`) antes de enviar texto al proveedor del LLM y los restituye en la respuesta (true). Desactivarlo envia esos datos al tercero. |
-| `LLM_MAX_TOOL_ROUNDS` | No | Maximo de rondas de herramientas por pregunta (10). |
+| `LLM_MAX_TOOL_ROUNDS` | No | Maximo de rondas de herramientas por pregunta (20). |
+| `LLM_REASONING_EFFORT` | No | Solo `openai_compatible`: `low`, `medium` o `high`. Con valor, no se envia `temperature` (los modelos que razonan, como Gemini 3 o superior, se degradan con temperatura 0). |
+| `LLM_MAX_OUTPUT_TOKENS` | No | Tope de tokens de salida del proveedor principal (4096); en Gemini incluye el razonamiento, por eso la oficina usa 16000. El respaldo usa 4096 (Groq gratis cuenta el tope contra su limite por minuto). |
+| `LLM_FALLBACK_BASE_URL`, `LLM_FALLBACK_API_KEY`, `LLM_FALLBACK_MODEL` | No | Segundo proveedor `openai_compatible` que responde si el principal falla o agota su cuota (asistente y extraccion). Los datos van al respaldo con las mismas reglas que al principal. |
 
 ## Operacion
 

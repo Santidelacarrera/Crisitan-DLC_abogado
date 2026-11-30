@@ -41,7 +41,15 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     llm_base_url: str | None = None
     llm_model: str | None = None
-    llm_max_tool_rounds: int = 10
+    llm_max_tool_rounds: int = 20
+    # Solo proveedores openai_compatible: "low", "medium" o "high" (Gemini y gpt-oss lo aceptan).
+    llm_reasoning_effort: str | None = None
+    # Incluye el razonamiento en Gemini. Groq gratis cuenta este tope contra su limite por minuto: el respaldo usa el minimo.
+    llm_max_output_tokens: int = 4096
+    # Segundo proveedor openai_compatible que se usa si el principal falla o agota su cuota (por ejemplo Groq tras Gemini).
+    llm_fallback_base_url: str | None = None
+    llm_fallback_api_key: str | None = None
+    llm_fallback_model: str | None = None
     llm_extraction_enabled: bool = False
     llm_extraction_max_chars: int = 6000
     llm_extraction_max_windows: int = 1

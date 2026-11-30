@@ -120,11 +120,19 @@ def extract(pages: list[str], client: "LlmClient | None" = None) -> list[Candida
     """Pide al modelo datos con cita y verifica cada uno contra el texto. Lanza LlmError si el proveedor falla.
     Sale del servidor como maximo llm_extraction_max_chars * llm_extraction_max_windows caracteres, con RUT, correos y
     celulares reemplazados por marcadores."""
-    from app.modules.assistant.llm import get_llm
+    from app.modules.assistant.llm import LlmError, get_fallback_llm, get_llm
 
-    client = client or get_llm()
-    if client is None:
-        return []
+    clients = [client] if client else [c for c in (get_llm(), get_fallback_llm()) if c is not None]
+    for number, current in enumerate(clients, 1):
+        try:
+            return _extract_with(current, pages)
+        except LlmError:
+            if number == len(clients):
+                raise
+    return []
+
+
+def _extract_with(client: "LlmClient", pages: list[str]) -> list[Candidate]:
     pii = Pseudonymizer(settings.llm_pseudonymize_pii)
     items: list[dict] = []
     sent: list[Page] = []
