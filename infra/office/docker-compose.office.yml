@@ -1,0 +1,19 @@
+# Instalacion en un PC con Windows y Docker Desktop, accesible solo por Tailscale. Se usa encima del Compose de produccion:
+#   docker compose -p orbit -f infra/prod/docker-compose.prod.yml -f infra/office/docker-compose.office.yml --env-file infra/office/.env.office ...
+# Lo hace infra/office/instalar.ps1. Tailscale (tailscale serve) pone el HTTPS; Caddy escucha solo en este PC.
+# shortcut: detras de tailscale serve -> Caddy la API registra la IP de Docker para todos los usuarios (auditoria y limite de
+# intentos de ingreso compartidos); aceptable con pocos usuarios dentro de Tailscale, revisar si se publica a internet.
+services:
+  caddy:
+    environment:
+      DOMAIN: "http://:80"
+    ports: !override
+      - "127.0.0.1:8080:80"
+
+  # El monitoreo es para servidores Linux con alguien que reciba alertas; node-exporter ni siquiera arranca en Docker Desktop.
+  prometheus:
+    profiles: [monitoreo]
+  alertmanager:
+    profiles: [monitoreo]
+  node-exporter:
+    profiles: [monitoreo]
