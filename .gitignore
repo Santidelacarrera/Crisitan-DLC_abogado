@@ -18,3 +18,7 @@ playwright-report/
 test-results/
 backend/storage_e2e/
 .models/
+infra/prod/.env.prod
+infra/office/.env.office
+infra/office/respaldo.env
+dist/
