@@ -128,6 +128,22 @@ def test_fallback_provider_answers_when_the_primary_fails(lawyer, monkeypatch):
     assert entry["detail"]["model"] == "respaldo"
 
 
+def test_a_momentary_overload_is_retried_once_before_falling_back(lawyer):
+    statuses = iter([503, 200])
+
+    def flaky(request):
+        if next(statuses) == 503:
+            return httpx.Response(503, json={"error": "alta demanda"})
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "No hay tareas pendientes."}}]})
+
+    app.dependency_overrides[get_llm] = lambda: _openai(flaky, "principal")
+    try:
+        r = ask(lawyer, "que tareas tengo?")
+    finally:
+        app.dependency_overrides.pop(get_llm, None)
+    assert r["mode"] == "llm" and r["answer"] == "No hay tareas pendientes."
+
+
 def test_fallback_is_only_built_when_fully_configured(monkeypatch):
     monkeypatch.setattr(settings, "llm_enabled", True)
     monkeypatch.setattr(settings, "llm_fallback_base_url", "https://api.groq.com/openai/v1")

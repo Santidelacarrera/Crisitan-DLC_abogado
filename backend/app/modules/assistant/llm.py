@@ -19,6 +19,7 @@ from app.modules.identity.models import User
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2023-06-01"
 MAX_RETRY_WAIT_SECONDS = 15
+OVERLOAD_RETRY_SECONDS = 3
 
 SYSTEM_PROMPT = "\n".join([
     "Eres ORBIT AI, asistente interno de un estudio juridico en Chile. Responde en espanol, con tono profesional y preciso.",
@@ -196,6 +197,10 @@ class OpenAICompatibleClient:
             if wait <= MAX_RETRY_WAIT_SECONDS:
                 time.sleep(wait)
                 response = self._http.post(url, headers=headers, json=payload)
+        elif response.status_code in (500, 502, 503):
+            # Gemini responde 503 en picos de demanda que duran segundos: un reintento evita caer al respaldo por nada.
+            time.sleep(OVERLOAD_RETRY_SECONDS)
+            response = self._http.post(url, headers=headers, json=payload)
         return response
 
     def complete(self, state: list, tools: list[dict]) -> Turn:
