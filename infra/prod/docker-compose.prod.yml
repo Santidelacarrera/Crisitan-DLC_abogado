@@ -57,7 +57,8 @@ services:
     logging: *logging
 
   clamav:
-    image: clamav/clamav:1.5
+    # La variante Debian tambien existe para arm64 (la Alpine solo para amd64).
+    image: clamav/clamav-debian:1.5
     restart: unless-stopped
     logging: *logging
     volumes:
