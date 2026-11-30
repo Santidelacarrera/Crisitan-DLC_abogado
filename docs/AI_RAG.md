@@ -81,9 +81,9 @@ Sin `EMBEDDINGS_ENABLED` no hay busqueda semantica: es la configuracion por defe
   consultan**, marcados como "PENDIENTE DE VALIDACION" (informacion no confirmada por el abogado); antes solo se veian los aprobados, y
   un documento recien subido no aparecia, de modo que el asistente respondia con otro expediente. Un documento sin expediente
   asignado cuenta como del expediente que se le sugirio.
-- **Modo por reglas** (por defecto): un enrutador de expresiones regulares elige la herramienta; la respuesta se arma con plantillas.
+- **Modo por reglas** (por defecto): primero frases fijas (`planner.py`); si no calzan, `understand.py` compara el significado de la pregunta con ejemplos por accion (modelo local de embeddings; sin el, palabras en comun) y resuelve causa y documento con `find_cases`/`list_documents` del propio usuario (o con el foco del turno anterior). Si hay varias causas posibles pregunta cual; lo que no puede hacer (redactar, opinar) lo dice. No razona: elige una herramienta y la respuesta se arma con plantillas. Medido sobre `ROUTING_NATURAL` (20 preguntas libres): 17/20 con el modelo local, 20/20 por palabras (ejemplos escritos con ese banco a la vista: cota optimista).
   Entiende cinco tipos de consulta y lo dice cuando no entiende.
-- **Modo LLM** (opcional, `LLM_ENABLED=true`): el modelo decide que herramientas llamar en un bucle acotado (`LLM_MAX_TOOL_ROUNDS`, 10). El prompt le impone un metodo: acotar primero el expediente o documento, leer la evidencia completa, calcular con la calculadora, responder con cita (documento, pagina) y marcar lo pendiente de validacion. La interfaz envia hasta 4 turnos previos para preguntas de seguimiento y muestra los pasos de herramienta usados.
+- **Modo LLM** (opcional, `LLM_ENABLED=true`): el modelo decide que herramientas llamar en un bucle acotado (`LLM_MAX_TOOL_ROUNDS`, 20). El prompt le impone un metodo: acotar primero el expediente o documento, leer la evidencia completa, calcular con la calculadora, responder con cita (documento, pagina) y marcar lo pendiente de validacion. La interfaz envia hasta 4 turnos previos para preguntas de seguimiento y muestra los pasos de herramienta usados.
   Hay dos proveedores tras una misma interfaz: `anthropic` y `openai_compatible` (Groq, OpenAI u otro con formato chat/completions).
   El prompt incluye la fecha actual para resolver "hoy" o "esta semana"; si el proveedor limita por tokens, se respeta un `Retry-After` corto una vez.
   Las herramientas corren con los permisos del usuario que pregunta; si el modelo pide una herramienta inexistente o un expediente
@@ -100,7 +100,7 @@ Sin `EMBEDDINGS_ENABLED` no hay busqueda semantica: es la configuracion por defe
   se resuelven sin volver a buscar. El navegador solo envia ids (maximo 5 y 5): un id ajeno o sin permiso se ignora y no se puede inyectar texto por esa via.
 - **Valoracion de respuestas** (`POST /assistant/feedback`, botones Util / Incorrecta con comentario opcional): se guarda por organizacion (RLS) con pregunta, respuesta, modo y fuentes, y se audita.
   Solo quien tiene `audit:read` lista el conjunto (`GET /assistant/feedback?rating=-1`). Uso previsto: convertir las respuestas marcadas como incorrectas en casos del banco de evaluacion.
-- Si el proveedor falla, se cae al modo por reglas y la respuesta lo indica.
+- Si el proveedor falla, responde el de respaldo (`LLM_FALLBACK_*`, por ejemplo Gemini y luego Groq); si tambien falla, se cae al modo por reglas y la respuesta lo indica. La auditoria registra que modelo respondio.
 - La busqueda del asistente exige todas las palabras; si no hay resultados reintenta con cualquiera de ellas y lo marca como *coincidencias parciales* (sinonimos y parafrasis siguen sin resolverse sin embeddings: lo compensa el LLM reformulando).
 
 ## Memoria entre sesiones (episodica)
