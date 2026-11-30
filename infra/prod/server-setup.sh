@@ -25,6 +25,14 @@ if ! command -v docker >/dev/null; then
 fi
 usermod -aG docker "$deploy_user"
 
+# Las imagenes Ubuntu de Oracle Cloud traen reglas iptables que rechazan todo salvo SSH; ufw las reemplaza.
+if [ -f /etc/iptables/rules.v4 ]; then
+  systemctl disable --now netfilter-persistent 2>/dev/null || true
+  rm -f /etc/iptables/rules.v4 /etc/iptables/rules.v6
+  iptables -D INPUT -j REJECT --reject-with icmp-host-prohibited 2>/dev/null || true
+  iptables -D FORWARD -j REJECT --reject-with icmp-host-prohibited 2>/dev/null || true
+fi
+
 # Docker publica puertos saltandose ufw; el Compose de produccion solo publica 80 y 443 (Caddy).
 ufw default deny incoming
 ufw default allow outgoing
