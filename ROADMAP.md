@@ -1,15 +1,15 @@
-# Roadmap y estado real (2026-11-28)
+# Roadmap y estado real (2026-12-01)
 
-**El CI de GitHub no se esta ejecutando:** desde el 18-nov GitHub no inicia los jobs por un problema de facturacion de la cuenta
+**El CI de GitHub no se esta ejecutando:** desde el 18-nov (sigue igual el 01-dic) GitHub no inicia los jobs por un problema de facturacion de la cuenta
 (pago fallido o limite de gasto). Mientras tanto, `powershell -File infra/ci-local.ps1 -Container` corre lo mismo en el equipo local;
 las cifras de abajo salen de esas ejecuciones locales. Al revisarlo aparecio que el job de frontend nunca podia pasar (`npm test` no
 existia): corregido.
 
-## Pruebas (2026-11-28, locales)
+## Pruebas (2026-12-01, locales, sobre `main` en dde9378)
 
 | Capa | Resultado | Notas |
 |---|---|---|
-| Backend (pytest) | 316 pasan, 20 omitidas | Las omitidas necesitan algo externo y se corrieron aparte, abajo. La clave del LLM (`LLM_LIVE_TEST=1`) es la unica que consume cuota. |
+| Backend (pytest) | 327 pasan, 21 omitidas | Las omitidas necesitan algo externo y se corrieron aparte, abajo. La clave del LLM (`LLM_LIVE_TEST=1`) es la unica que consume cuota. |
 | Servicios reales | Redis 4/4; embeddings mpnet 13/13 y reranker 2/2; contenedor con Tesseract 5.5 y ClamAV real 37/37 (OCR, antivirus, documentos, versiones) | Ejecutadas por separado: comparten la base `orbit_test` y no pueden correr a la vez. |
 | Frontend unitarias (Vitest) | 20 pasan | API (sesion vencida, MFA exigido), ingreso con MFA, rangos del calendario, formulario de expediente. |
 | Frontend E2E (Playwright + Chrome) | 10 de 10 | Cabeceras (anti-enmarcado y CSP con nonce, sin violaciones), ingreso, exportacion de datos de un cliente, redireccion por MFA exigido, flujo completo del abogado, calendario, MFA con codigos de respaldo, restricciones de la secretaria, tablet y sin desborde a 375 px. Corre contra el build de produccion. |
