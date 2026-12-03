@@ -70,9 +70,8 @@ def _get_event(db: Session, user: User, event_id: int) -> CalendarEvent:
 def create_event(body: EventIn, user: User = Depends(require("calendar:write")), db: Session = Depends(get_db)):
     if body.case_id is not None:
         get_case(db, user, body.case_id)
-    is_lawyer = "cases:approve" in user.permission_codes
-    # Los plazos los revisa el abogado: lo que registra otra persona queda como sugerido.
-    pending = body.kind == "vencimiento" and not is_lawyer
+    # Regla 9 (CLAUDE.md): un plazo nunca se confirma al crearse; queda sugerido hasta confirmacion explicita.
+    pending = body.kind == "vencimiento"
     data = body.model_dump()
     data["starts_at"] = body.starts_at
     event = CalendarEvent(
@@ -112,7 +111,7 @@ def update_event(event_id: int, body: EventPatch,
     changes = body.model_dump(exclude_unset=True)
     for field, value in changes.items():
         setattr(event, field, value)
-    if event.kind == "vencimiento" and "cases:approve" not in user.permission_codes:
+    if event.kind == "vencimiento":
         event.status, event.confirmed_by_id = "suggested", None
     audit.record(db, "event.updated", org_id=user.organization_id, actor_id=user.id,
                  entity="event", entity_id=event.id, detail={"fields": sorted(changes)})

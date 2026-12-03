@@ -21,7 +21,7 @@ from app.modules.documents.models import Document, DocumentChunk
 from app.modules.documents.service import embed_pending
 from evals.corpus import CASES, DOCUMENTS
 from evals.questions import RETRIEVAL, RETRIEVAL_HARD, RETRIEVAL_NO_EVIDENCE
-from tests.conftest import PASSWORD, bootstrap, login
+from tests.conftest import PASSWORD, bootstrap, limit_secretary_to_case_access, login
 from tests.test_documents import make_pdf, new_case, upload
 
 
@@ -95,6 +95,7 @@ def test_a_document_found_by_text_is_not_repeated_as_semantic(lawyer, fake_embed
 
 
 def test_semantic_results_respect_status_organization_and_restricted_cases(lawyer, fake_embeddings, monkeypatch):
+    limit_secretary_to_case_access()
     monkeypatch.setattr(settings, "allow_org_signup", True)
     open_case = new_case(lawyer)
     secret_case = new_case(lawyer, is_restricted=True)

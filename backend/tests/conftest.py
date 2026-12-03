@@ -64,6 +64,16 @@ def clean_db(migrated_schema):
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
 
 
+def limit_secretary_to_case_access() -> None:
+    # Sin cases:approve, el usuario solo ve expedientes restringidos que se le conceden por caso.
+    # Las pruebas de restriccion lo usan para no depender de que la secretaria sea lawyer-equivalente.
+    with admin_engine.begin() as conn:
+        conn.execute(text(
+            "DELETE FROM role_permissions rp USING roles r, permissions p "
+            "WHERE rp.role_id = r.id AND rp.permission_id = p.id "
+            "AND r.name = 'secretaria' AND p.code = 'cases:approve'"))
+
+
 @pytest.fixture
 def client():
     return TestClient(app)

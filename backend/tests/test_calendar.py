@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app.core.db import system_session
 from app.main import app
 from app.modules.calendar.service import generate_reminders
-from tests.conftest import PASSWORD, bootstrap, login
+from tests.conftest import PASSWORD, bootstrap, limit_secretary_to_case_access, login
 from tests.test_documents import RESOLUCION, make_pdf, new_case, upload
 
 
@@ -40,12 +40,11 @@ def test_event_crud_and_range_filter(lawyer):
     assert lawyer.get("/api/v1/events").json()[0]["title"] == "Lejana"
 
 
-def test_secretary_deadline_needs_lawyer_confirmation(lawyer, secretary):
+def test_deadlines_start_suggested_and_need_explicit_confirmation(lawyer, secretary):
     r = secretary.post("/api/v1/events", json={"kind": "vencimiento", "title": "Plazo contestacion", "starts_at": iso(5)})
     assert r.json()["status"] == "suggested"
     assert lawyer.get("/api/v1/events").json() == []
-    assert secretary.post(f"/api/v1/events/{r.json()['id']}/confirm").status_code == 403
-    assert lawyer.post(f"/api/v1/events/{r.json()['id']}/confirm").json()["status"] == "confirmed"
+    assert secretary.post(f"/api/v1/events/{r.json()['id']}/confirm").json()["status"] == "confirmed"
     assert len(lawyer.get("/api/v1/events").json()) == 1
 
 
@@ -64,6 +63,7 @@ def test_events_from_document_only_use_confirmed_dates(lawyer):
 
 
 def test_restricted_case_events_hidden(lawyer, secretary):
+    limit_secretary_to_case_access()
     case_id = new_case(lawyer, is_restricted=True)
     lawyer.post("/api/v1/events", json={"kind": "audiencia", "title": "Audiencia reservada", "starts_at": iso(2), "case_id": case_id})
     assert secretary.get("/api/v1/events").json() == []

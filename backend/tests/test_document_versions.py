@@ -83,12 +83,12 @@ def test_duplicate_content_is_rejected_across_documents_and_versions(lawyer):
     assert upload(lawyer, a).status_code == 409
 
 
-def test_secretary_can_version_unapproved_but_not_approved_documents(lawyer, secretary):
+def test_secretary_can_version_approved_documents_like_lawyer(lawyer, secretary):
     case_id = new_case(lawyer)
     doc_id = upload(secretary, make_pdf(["borrador inicial del escrito"])).json()["id"]
     assert add_version(secretary, doc_id, make_pdf(["borrador corregido del escrito"])).status_code == 201
     lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
-    assert add_version(secretary, doc_id, make_pdf(["intento de cambiar lo aprobado"])).status_code == 403
+    assert add_version(secretary, doc_id, make_pdf(["cambio de la secretaria sobre lo aprobado"])).status_code == 201
     assert add_version(lawyer, doc_id, make_pdf(["version del abogado sobre lo aprobado"])).status_code == 201
 
 

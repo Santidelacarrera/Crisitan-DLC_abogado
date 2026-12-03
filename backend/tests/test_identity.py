@@ -46,7 +46,7 @@ def test_csrf_required_on_mutations(client):
     assert r.status_code == 403 and r.json()["detail"] == "csrf_failed"
 
 
-def test_secretary_cannot_manage_users_or_read_audit(client):
+def test_secretary_has_same_permissions_as_lawyer(client):
     bootstrap(client)
     login(client)
     r = client.post("/api/v1/users", json={
@@ -55,9 +55,9 @@ def test_secretary_cannot_manage_users_or_read_audit(client):
 
     sec = new_client()
     assert login(sec, "s@a.cl").status_code == 200
-    assert sec.get("/api/v1/users").status_code == 403
-    assert sec.get("/api/v1/audit").status_code == 403
-    assert "cases:approve" not in sec.get("/api/v1/auth/me").json()["permissions"]
+    assert sec.get("/api/v1/users").status_code == 200
+    assert sec.get("/api/v1/audit").status_code == 200
+    assert sorted(sec.get("/api/v1/auth/me").json()["permissions"]) == sorted(client.get("/api/v1/auth/me").json()["permissions"])
 
 
 def test_org_signup_closed_by_default(client):

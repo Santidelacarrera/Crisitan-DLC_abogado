@@ -15,17 +15,9 @@ ALL_PERMISSIONS = [
     "private_notes:write",
 ]
 
-# La secretaria crea borradores y sube documentos; aprobar y notas privadas quedan reservadas al abogado.
-SECRETARY_PERMISSIONS = [
-    "clients:read",
-    "clients:write",
-    "cases:read",
-    "cases:write",
-    "documents:upload",
-    "calendar:write",
-]
-
+# Decision del titular (2026-12-03): la secretaria tiene los mismos permisos que el abogado.
+# La separacion de funciones queda en la auditoria, no en los permisos.
 DEFAULT_ROLES = {
     "abogado_principal": ALL_PERMISSIONS,
-    "secretaria": SECRETARY_PERMISSIONS,
+    "secretaria": ALL_PERMISSIONS,
 }
