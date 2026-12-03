@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from app.core.config import settings
 from app.core.rut import normalize_rut
 from app.main import app
-from tests.conftest import PASSWORD, bootstrap, login
+from tests.conftest import PASSWORD, bootstrap, limit_secretary_to_case_access, login
 
 
 def secretary(client: TestClient) -> TestClient:
@@ -53,25 +53,26 @@ def test_case_flexible_identifiers_and_filters(lawyer):
     assert lawyer.get("/api/v1/cases", params={"q": "C-1234-2025"}).json()["total"] == 1
 
 
-def test_secretary_creates_only_drafts_and_cannot_set_states(lawyer):
+def test_secretary_creates_and_sets_states_like_lawyer(lawyer):
     cid = make_client(lawyer)
     sec = secretary(lawyer)
-    r = sec.post("/api/v1/cases", json={"name": "Borrador", "client_id": cid, "admin_state": "active", "strategic_state": "prioritaria"})
+    r = sec.post("/api/v1/cases", json={"name": "Activa", "client_id": cid, "admin_state": "active", "strategic_state": "prioritaria"})
     assert r.status_code == 201
     body = r.json()
-    assert body["admin_state"] == "draft" and body["strategic_state"] is None
-    assert sec.patch(f"/api/v1/cases/{body['id']}", json={"strategic_state": "x"}).status_code == 403
+    assert body["admin_state"] == "active" and body["strategic_state"] == "prioritaria"
+    assert sec.patch(f"/api/v1/cases/{body['id']}", json={"strategic_state": "prioritaria"}).status_code == 200
     assert sec.patch(f"/api/v1/cases/{body['id']}", json={"description": "ok"}).status_code == 200
 
 
-def test_secretary_cannot_edit_active_case(lawyer):
+def test_secretary_can_edit_active_case(lawyer):
     cid = make_client(lawyer)
     sec = secretary(lawyer)
     case = lawyer.post("/api/v1/cases", json={"name": "Activa", "client_id": cid, "admin_state": "active"}).json()
-    assert sec.patch(f"/api/v1/cases/{case['id']}", json={"description": "x"}).status_code == 403
+    assert sec.patch(f"/api/v1/cases/{case['id']}", json={"description": "x"}).status_code == 200
 
 
 def test_restricted_case_hidden_until_access_granted(lawyer):
+    limit_secretary_to_case_access()
     cid = make_client(lawyer)
     sec = secretary(lawyer)
     case = lawyer.post("/api/v1/cases", json={"name": "Reservada", "client_id": cid, "is_restricted": True}).json()
@@ -82,13 +83,13 @@ def test_restricted_case_hidden_until_access_granted(lawyer):
     assert sec.get(f"/api/v1/cases/{case['id']}").status_code == 200
 
 
-def test_private_notes_only_for_lawyer(lawyer):
+def test_private_notes_shared_with_secretary(lawyer):
     cid = make_client(lawyer)
     sec = secretary(lawyer)
     case = lawyer.post("/api/v1/cases", json={"name": "Caso C", "client_id": cid}).json()
     assert lawyer.post(f"/api/v1/cases/{case['id']}/notes", json={"body": "estrategia"}).status_code == 201
-    assert sec.get(f"/api/v1/cases/{case['id']}/notes").status_code == 403
-    assert sec.post(f"/api/v1/cases/{case['id']}/notes", json={"body": "x"}).status_code == 403
+    assert sec.get(f"/api/v1/cases/{case['id']}/notes").status_code == 200
+    assert sec.post(f"/api/v1/cases/{case['id']}/notes", json={"body": "x"}).status_code == 201
 
 
 def test_cross_org_isolation(lawyer, monkeypatch):
@@ -133,6 +134,7 @@ def test_parties_listing(lawyer):
 
 
 def test_access_listing_and_revocation(lawyer):
+    limit_secretary_to_case_access()
     cid = make_client(lawyer)
     sec = secretary(lawyer)
     case_id = lawyer.post("/api/v1/cases", json={"name": "Reservada", "client_id": cid, "is_restricted": True}).json()["id"]
@@ -160,4 +162,4 @@ def test_client_export_for_access_requests(lawyer):
     assert [c["name"] for c in data["cases"]] == ["Caso Export"]
     assert "estrategia reservada" not in export.text and data["excluded"]
     assert lawyer.get("/api/v1/audit", params={"entity": "client"}).text.count("client.exported") == 1
-    assert secretary(lawyer).get(f"/api/v1/clients/{cid}/export").status_code == 403
+    assert secretary(lawyer).get(f"/api/v1/clients/{cid}/export").status_code == 200

@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from app.core.config import Settings, settings
 from app.main import app
 from app.modules.assistant.llm import AnthropicClient, LlmError, OpenAICompatibleClient, get_llm
-from tests.conftest import PASSWORD, bootstrap, login
+from tests.conftest import PASSWORD, bootstrap, limit_secretary_to_case_access, login
 from tests.test_documents import new_case
 
 FILE_KEY = "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
@@ -118,6 +118,7 @@ def test_malformed_tool_arguments_do_not_crash_and_reach_the_model_as_errors(law
 
 
 def test_model_cannot_call_unknown_tools_or_read_hidden_cases(lawyer, use_llm, openai_mode):
+    limit_secretary_to_case_access()
     case_id = new_case(lawyer, is_restricted=True)
     lawyer.post("/api/v1/users", json={
         "email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})

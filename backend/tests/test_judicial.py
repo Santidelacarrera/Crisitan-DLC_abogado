@@ -63,14 +63,15 @@ def test_comparison_reports_differences_without_changing_case(lawyer):
     assert lawyer.get(f"/api/v1/cases/{case_id}").json()["procedural_state"] == "En tramitacion"
 
 
-def test_secretary_cannot_use_judicial_module(lawyer):
+def test_secretary_uses_judicial_module_like_lawyer(lawyer):
     lawyer.post("/api/v1/users", json={
         "email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
     sec = TestClient(app)
     login(sec, "s@a.cl")
     case_id = new_case(lawyer)
-    assert sec.post(f"/api/v1/judicial/cases/{case_id}/imports", json=observation()).status_code == 403
-    assert sec.get("/api/v1/judicial/queries").status_code == 403
+    assert sec.post(f"/api/v1/judicial/cases/{case_id}/imports", json=observation()).status_code == lawyer.post(
+        f"/api/v1/judicial/cases/{case_id}/imports", json=observation()).status_code
+    assert sec.get("/api/v1/judicial/queries").status_code == lawyer.get("/api/v1/judicial/queries").status_code
 
 
 def test_automatic_sources_are_reported_unavailable(lawyer):

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.modules.assistant.planner import plan
 from app.modules.assistant.tools import TOOLS
-from tests.conftest import PASSWORD, bootstrap, login
+from tests.conftest import PASSWORD, bootstrap, limit_secretary_to_case_access, login
 from tests.test_documents import make_pdf, new_case, upload
 
 
@@ -77,6 +77,7 @@ def test_chronology_labels_external_source_as_unofficial(lawyer):
 
 
 def test_assistant_respects_permissions_and_visibility(lawyer):
+    limit_secretary_to_case_access()
     case_id = new_case(lawyer, is_restricted=True)
     lawyer.post("/api/v1/users", json={
         "email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
@@ -146,6 +147,7 @@ def test_llm_mode_runs_tools_with_user_permissions_and_cites_sources(lawyer, use
 
 
 def test_llm_cannot_use_tools_outside_user_permissions_or_see_hidden_cases(lawyer, use_llm):
+    limit_secretary_to_case_access()
     case_id = new_case(lawyer, is_restricted=True)
     lawyer.post("/api/v1/users", json={
         "email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})
@@ -201,6 +203,7 @@ def test_search_broadens_to_any_word_only_when_exact_match_finds_nothing(lawyer)
 
 
 def test_broadened_search_still_respects_permissions(lawyer):
+    limit_secretary_to_case_access()
     case_id = new_case(lawyer, is_restricted=True)
     doc_id = upload(lawyer, make_pdf(["Acuerdo reservado sobre la transaccion confidencial."])).json()["id"]
     lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
@@ -289,6 +292,7 @@ def test_read_document_numbers_and_calculator(lawyer, use_llm):
 
 
 def test_cannot_read_documents_of_hidden_cases(lawyer, use_llm):
+    limit_secretary_to_case_access()
     case_id = new_case(lawyer, is_restricted=True)
     doc_id = upload(lawyer, make_pdf(["Secreto reservado del caso."]), "reservado.pdf").json()["id"]
     lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})
@@ -442,6 +446,7 @@ def test_chunks_are_cut_on_word_boundaries_and_keep_all_text():
 
 
 def test_focus_memory_resolves_references_with_current_permissions(lawyer, use_llm):
+    limit_secretary_to_case_access()
     sensors, other, d1, _ = _two_cases_with_docs(lawyer)
     restricted = new_case(lawyer, is_restricted=True)
     seen: list[dict] = []
@@ -480,7 +485,7 @@ def test_feedback_is_stored_per_organization_audited_and_reviewable_only_by_audi
     sec = TestClient(app)
     login(sec, "s@a.cl")
     assert sec.post("/api/v1/assistant/feedback", json={**body, "rating": 1}).status_code == 201
-    assert sec.get("/api/v1/assistant/feedback").status_code == 403
+    assert sec.get("/api/v1/assistant/feedback").status_code == 200
 
     other = TestClient(app)
     bootstrap(other, org="Estudio B", email="b@b.cl")
@@ -556,6 +561,7 @@ def test_episodes_are_summarized_pseudonymized_consolidated_and_private(lawyer, 
 
 
 def test_without_llm_the_episode_keeps_the_conversation_verbatim_and_restricted_cases_are_enforced(lawyer):
+    limit_secretary_to_case_access()
     restricted = new_case(lawyer, is_restricted=True)
     saved = lawyer.post("/api/v1/assistant/episodes", json={"case_id": restricted, "history": HISTORY}).json()
     assert saved["method"] == "extractivo" and "- Pregunta: valor del contrato de sensores" in saved["summary"]
@@ -588,6 +594,7 @@ def test_recall_tool_returns_own_episodes_with_notice_and_purge_honours_retentio
 
 
 def test_structured_data_compares_documents_with_validation_state_and_respects_access(lawyer, use_llm):
+    limit_secretary_to_case_access()
     _, _, d1, d2 = _two_cases_with_docs(lawyer)
     restricted = new_case(lawyer, is_restricted=True)
     hidden = upload(lawyer, make_pdf(["Reservado: $ 9.000.000."]), "reservado.pdf").json()["id"]

@@ -11,7 +11,7 @@ from app.main import app
 from app.modules.assistant.planner import plan
 from evals.corpus import CASES, DOCUMENTS
 from evals.questions import RETRIEVAL, RETRIEVAL_HARD, RETRIEVAL_NO_EVIDENCE, ROUTING, ROUTING_HARD
-from tests.conftest import PASSWORD, bootstrap, login
+from tests.conftest import PASSWORD, bootstrap, limit_secretary_to_case_access, login
 from tests.test_documents import make_pdf, upload
 
 MIN_RECALL_AT_3 = 0.9
@@ -81,6 +81,7 @@ def test_retrieval_quality_and_known_limits(corpus, capsys):
 
 
 def test_search_never_returns_restricted_documents_to_unauthorized_users(corpus):
+    limit_secretary_to_case_access()
     lawyer, doc_ids = corpus
     lawyer.post("/api/v1/users", json={
         "email": "s@a.cl", "full_name": "Secretaria", "password": PASSWORD, "role": "secretaria"})

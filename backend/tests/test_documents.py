@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.core.config import settings
 from app.main import app
 from app.modules.documents import ocr
-from tests.conftest import PASSWORD, bootstrap, login
+from tests.conftest import PASSWORD, bootstrap, limit_secretary_to_case_access, login
 
 RESOLUCION = [
     "Santiago, 12 de marzo de 2025\n1 Juzgado Civil de Santiago\nROL: C-1234-2025\nCaratula: PEREZ / GONZALEZ",
@@ -117,14 +117,15 @@ def test_ambiguity_blocks_approval_until_resolved(lawyer):
     assert lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id}).status_code == 200
 
 
-def test_secretary_can_edit_but_not_confirm_or_approve(lawyer, secretary):
+def test_secretary_can_edit_confirm_and_approve_like_lawyer(lawyer, secretary):
+    case_id = new_case(lawyer)
     doc_id = upload(secretary, make_pdf(RESOLUCION)).json()["id"]
     ex = fields(secretary, doc_id)["rol"]
     base = f"/api/v1/documents/{doc_id}/extractions/{ex['id']}"
     edited = secretary.patch(base, json={"value": "C-9999-2025"}).json()
     assert edited["method"] == "manual" and edited["status"] == "proposed"
-    assert secretary.post(f"{base}/confirm").status_code == 403
-    assert secretary.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": 1}).status_code == 403
+    assert secretary.post(f"{base}/confirm").status_code == 200
+    assert secretary.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id}).status_code == 200
 
 
 def test_case_suggestion_from_identifiers(lawyer):
@@ -151,6 +152,7 @@ def test_search_only_returns_approved_documents_and_respects_org(lawyer, monkeyp
 
 
 def test_restricted_case_documents_hidden_from_secretary(lawyer, secretary):
+    limit_secretary_to_case_access()
     case_id = new_case(lawyer, is_restricted=True)
     doc_id = upload(lawyer, make_pdf(["texto cualquiera reservado"])).json()["id"]
     lawyer.post(f"/api/v1/documents/{doc_id}/approve", json={"case_id": case_id})

@@ -11,7 +11,7 @@ from app.main import app
 from app.modules.assistant import understand
 from app.modules.assistant.llm import OpenAICompatibleClient, get_fallback_llm, get_llm
 from evals.questions import ROUTING_NATURAL
-from tests.conftest import PASSWORD, bootstrap, login
+from tests.conftest import PASSWORD, bootstrap, limit_secretary_to_case_access, login
 from tests.test_assistant import _two_cases_with_docs
 from tests.test_documents import make_pdf, upload
 
@@ -90,6 +90,7 @@ def test_requests_this_mode_cannot_do_are_declined_plainly(lawyer):
 
 
 def test_free_questions_respect_case_visibility(lawyer):
+    limit_secretary_to_case_access()
     cid = lawyer.post("/api/v1/clients", json={"name": "Cliente Reservado"}).json()["id"]
     case_id = lawyer.post("/api/v1/cases", json={"name": "Herencia Valdivieso", "client_id": cid, "is_restricted": True}).json()["id"]
     doc = upload(lawyer, make_pdf(["Inventario de bienes: $ 90.000.000."]), "inventario.pdf").json()["id"]

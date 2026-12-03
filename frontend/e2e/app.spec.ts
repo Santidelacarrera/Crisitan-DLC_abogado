@@ -161,7 +161,7 @@ test("MFA: se activa, entrega codigos de respaldo y el ingreso pide el codigo", 
   await expect(page.getByRole("button", { name: "Configurar" })).toBeVisible();
 });
 
-test("la secretaria no ve ni puede hacer lo reservado al abogado", async ({ page, browser }) => {
+test("la secretaria tiene los mismos permisos que el abogado", async ({ page, browser }) => {
   await login(page, LAWYER);
   await page.goto("/users");
   await page.getByPlaceholder("Correo").fill(SECRETARY.email);
@@ -181,31 +181,30 @@ test("la secretaria no ve ni puede hacer lo reservado al abogado", async ({ page
   await page.getByRole("button", { name: "Guardar" }).first().click();
   await expect(page.getByText("Guardado.")).toBeVisible();
 
+  // Mismos permisos que el abogado: la secretaria ve las mismas secciones y acciones.
   const secretaryPage = await (await browser.newContext()).newPage();
   await login(secretaryPage, SECRETARY);
   await expect(secretaryPage.getByRole("heading", { name: "Panel" })).toBeVisible();
-  await expect(secretaryPage.getByText("Usuarios y permisos")).toHaveCount(0);
-  await expect(secretaryPage.getByText("Auditoria")).toHaveCount(0);
-  await expect(secretaryPage.getByText("Judicial Intelligence")).toHaveCount(0);
+  await expect(secretaryPage.getByRole("link", { name: "Usuarios y permisos" })).toBeVisible();
+  await expect(secretaryPage.getByRole("link", { name: "Auditoria" })).toBeVisible();
 
   await secretaryPage.goto("/clients");
   await expect(secretaryPage.getByRole("cell", { name: "Cliente E2E SpA" })).toBeVisible();
-  await expect(secretaryPage.getByRole("link", { name: "Exportar datos" })).toHaveCount(0);
+  await expect(secretaryPage.getByRole("link", { name: "Exportar datos" })).toBeVisible();
 
+  // Con los mismos permisos, la secretaria ve tambien los expedientes restringidos.
   await secretaryPage.goto("/cases");
   await expect(secretaryPage.getByRole("link", { name: "Perez con Gonzalez E2E" })).toBeVisible();
-  await expect(secretaryPage.getByRole("link", { name: "Reservado E2E" })).toHaveCount(0);
+  await expect(secretaryPage.getByRole("link", { name: "Reservado E2E" })).toBeVisible();
 
-  // En un documento pendiente, la secretaria propone pero no confirma ni aprueba.
   await secretaryPage.goto("/documents");
   await secretaryPage.locator('input[type="file"]').setInputFiles({
     name: "escrito.pdf", mimeType: "application/pdf", buffer: pdfWith(["Escrito de prueba de la secretaria", "ROL: C-9988-2025"]),
   });
   await secretaryPage.getByRole("link", { name: "escrito.pdf" }).click();
   await expect(secretaryPage.getByText("C-9988-2025").first()).toBeVisible({ timeout: 20_000 });
-  await expect(secretaryPage.getByRole("button", { name: "Confirmar" })).toHaveCount(0);
-  await expect(secretaryPage.getByRole("button", { name: "Aprobar e indexar" })).toHaveCount(0);
-  await expect(secretaryPage.getByText("La aprobacion final la realiza el abogado.")).toBeVisible();
+  await expect(secretaryPage.getByRole("button", { name: "Confirmar" })).toBeVisible();
+  await expect(secretaryPage.getByRole("button", { name: "Aprobar e indexar" })).toBeVisible();
 });
 
 test("tablet: los controles de revision quedan dentro de la pantalla", async ({ browser }) => {
