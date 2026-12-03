@@ -1,24 +1,26 @@
 export function PageTitle({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="mb-4 flex items-center justify-between">
-      <h1 className="text-xl font-semibold">{children}</h1>
+      <h1 className="font-serif text-2xl font-medium">{children}</h1>
       {action}
     </div>
   );
 }
 
+// Sin color por estado: el texto va en tinta y solo lo que exige atencion usa el color de sello.
+const ALERT = "border-oxblood text-oxblood";
 const TONES: Record<string, string> = {
-  draft: "bg-amber-100 text-amber-800",
-  active: "bg-emerald-100 text-emerald-800",
-  proposed: "bg-sky-100 text-sky-800",
-  ambiguous: "bg-red-100 text-red-800",
-  confirmed: "bg-emerald-100 text-emerald-800",
-  rejected: "bg-slate-200 text-slate-600",
-  needs_review: "bg-amber-100 text-amber-800",
-  needs_ocr: "bg-red-100 text-red-800",
-  approved: "bg-emerald-100 text-emerald-800",
-  failed: "bg-red-100 text-red-800",
-  suggested: "bg-amber-100 text-amber-800",
+  draft: "border-slate-400 text-slate-700",
+  active: "border-brand text-brand",
+  proposed: "border-slate-400 text-slate-700",
+  ambiguous: ALERT,
+  confirmed: "border-brand text-brand",
+  rejected: "border-slate-300 text-slate-500",
+  needs_review: "border-slate-500 text-ink",
+  needs_ocr: ALERT,
+  approved: "border-brand text-brand",
+  failed: ALERT,
+  suggested: "border-slate-400 text-slate-700",
 };
 
 // Los codigos los define la API; la interfaz los muestra en espanol. Un codigo nuevo sin traduccion se ve tal cual.
@@ -37,7 +39,7 @@ export function statusLabel(value: string): string {
 
 export function Badge({ value }: { value: string }) {
   return (
-    <span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium ${TONES[value] ?? "bg-slate-100 text-slate-700"}`}>
+    <span className={`whitespace-nowrap border-l-2 pl-1.5 text-xs font-medium ${TONES[value] ?? "border-slate-400 text-slate-700"}`}>
       {statusLabel(value)}
     </span>
   );

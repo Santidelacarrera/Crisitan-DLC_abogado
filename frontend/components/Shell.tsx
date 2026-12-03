@@ -63,21 +63,21 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                   key={n.href}
                   href={n.href}
                   aria-current={active ? "page" : undefined}
-                  className={`block shrink-0 whitespace-nowrap rounded px-3 py-2 text-sm ${active ? "bg-white/20" : "hover:bg-white/10"}`}
+                  className={`block shrink-0 whitespace-nowrap px-3 py-2 text-sm md:border-l-2 ${active ? "border-brand font-medium text-brand" : "border-transparent text-slate-700 hover:text-ink"}`}
                 >
                   {n.label}
                 </Link>
               );
             })}
           </nav>
-          <div className="mt-3 border-t border-white/20 pt-3 text-xs md:mt-8 md:pt-4">
+          <div className="mt-3 border-t border-slate-300 pt-3 text-xs md:mt-8 md:pt-4">
             <div className="font-medium">{me.full_name}</div>
-            <div className="opacity-70">{me.roles.join(", ")}</div>
-            <Link href="/notifications" className="mt-2 block underline opacity-80 hover:opacity-100">
+            <div className="text-slate-600">{me.roles.join(", ")}</div>
+            <Link href="/notifications" className="mt-2 block text-slate-700 underline underline-offset-2 hover:text-ink">
               Notificaciones{unread > 0 && ` (${unread})`}
             </Link>
-            <Link href="/profile" className="block underline opacity-80 hover:opacity-100">Mi cuenta</Link>
-            <button onClick={logout} className="mt-2 underline opacity-80 hover:opacity-100">
+            <Link href="/profile" className="block text-slate-700 underline underline-offset-2 hover:text-ink">Mi cuenta</Link>
+            <button onClick={logout} className="mt-2 text-slate-700 underline underline-offset-2 hover:text-ink">
               Salir
             </button>
           </div>
