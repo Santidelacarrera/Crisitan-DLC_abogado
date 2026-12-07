@@ -1,14 +1,22 @@
 # Respaldo cifrado (base de datos y documentos) con infra/backup/backup.sh, ejecutado dentro de un contenedor porque Windows
 # no trae bash ni gpg. Lo programa instalar.ps1 a diario; conserva 30 dias.
 # Uso: respaldo.ps1 [-Destino C:\ruta] [-Copia "G:\Mi unidad\ORBIT respaldos"] | respaldo.ps1 -Verificar C:\ruta\db-<marca>.dump.gpg
-# (-Verificar restaura en una base temporal y compara).
+# (-Verificar restaura en una base temporal y compara) | respaldo.ps1 -Restaurar C:\ruta\db-<marca>.dump.gpg [-Forzar]
+# (-Restaurar reemplaza la base y los documentos en uso; sin -Forzar se niega si la base ya tiene datos).
 # -Copia replica los respaldos en una carpeta sincronizada (Google Drive para escritorio) para tener copia fuera del PC.
 # El respaldo se crea primero en -Destino, en el disco local: Docker no puede montar la unidad virtual de Google Drive.
-param([string]$Destino = "$env:USERPROFILE\Documents\ORBIT respaldos", [string]$Copia, [string]$Verificar)
+param([string]$Destino = "$env:USERPROFILE\Documents\ORBIT respaldos", [string]$Copia, [string]$Verificar, [string]$Restaurar,
+      [switch]$Forzar)
 $ErrorActionPreference = "Stop"
 
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
-if ($Verificar) {
+$force = ""
+if ($Restaurar) {
+    $Destino = Split-Path (Resolve-Path $Restaurar).Path -Parent
+    $script = "infra/backup/restore.sh /backups/$(Split-Path $Restaurar -Leaf)"
+    if ($Forzar) { $force = "1" }
+}
+elseif ($Verificar) {
     $Destino = Split-Path (Resolve-Path $Verificar).Path -Parent
     $script = "infra/backup/verify-restore.sh /backups/$(Split-Path $Verificar -Leaf)"
 }
@@ -26,13 +34,13 @@ $out = docker run --rm `
     -v //var/run/docker.sock:/var/run/docker.sock -v "${root}:/w:ro" -v "${Destino}:/backups" -w /w `
     --env-file "$PSScriptRoot\respaldo.env" `
     -e COMPOSE_PROJECT_NAME=orbit -e COMPOSE_FILE=$compose -e COMPOSE_ENV_FILES=infra/office/.env.office `
-    -e FILES_SERVICE=api -e FILES_DIR=/data/storage -e KEEP_DAYS=30 `
+    -e FILES_SERVICE=api -e FILES_DIR=/data/storage -e KEEP_DAYS=30 -e FORCE=$force `
     docker:cli sh -c "apk add -q bash gnupg coreutils diffutils && bash $script" 2>&1
 $code = $LASTEXITCODE
 $out | ForEach-Object { "$_" } | Add-Content $log
 Add-Content $log "$(Get-Date -Format s) termino con codigo $code"
 
-if ($Copia -and -not $Verificar -and $code -eq 0) {
+if ($Copia -and -not $Verificar -and -not $Restaurar -and $code -eq 0) {
     # Replica exacta de los respaldos locales: lo que backup.sh purgo por antiguedad tambien sale de la copia.
     $patterns = "db-*.dump.gpg", "files-*.tar.gz.gpg", "manifest-*.sha256", "counts-*.txt"
     try {

@@ -86,6 +86,27 @@ o se comparte solo este PC con ellos desde el menu `...` > Share.
 - Para comprobar que un respaldo se puede restaurar (no toca los datos reales), en PowerShell:
   `C:\OrbitLegal\infra\office\respaldo.ps1 -Verificar "C:\ruta\db-<fecha>.dump.gpg"`
 
+## Recuperar todo en un PC nuevo (o tras un disco danado)
+
+Se necesita el pendrive con `.env.office` y `respaldo.env`, y los respaldos (de `Mi unidad\ORBIT respaldos` en Google Drive o de un
+disco externo). Sin esas dos claves los respaldos no se pueden abrir.
+
+1. En el PC nuevo, hacer los pasos 1 y 2 (Docker Desktop y Tailscale) y descomprimir `orbit-legal.zip` en `C:\OrbitLegal`.
+2. Copiar `.env.office` y `respaldo.env` del pendrive a `C:\OrbitLegal\infra\office` **antes** de instalar: asi la instalacion usa
+   las mismas claves que cifraron los documentos.
+3. Hacer doble clic en `instalar.cmd`. Cuando pida el primer usuario, **cerrar la ventana** sin responder: los usuarios vienen en el
+   respaldo.
+4. Copiar a una carpeta local (por ejemplo `C:\Restaurar`) los cuatro archivos del respaldo mas reciente que tengan la misma
+   marca de fecha: `db-<marca>.dump.gpg`, `files-<marca>.tar.gz.gpg`, `counts-<marca>.txt` y `manifest-<marca>.sha256`. Docker
+   no puede leer directamente la unidad de Google Drive.
+5. En PowerShell: `C:\OrbitLegal\infra\office\respaldo.ps1 -Restaurar "C:\Restaurar\db-<marca>.dump.gpg"`. Comprueba los
+   archivos, reemplaza la base y los documentos, y compara las filas con las del momento del respaldo. El resultado queda en
+   `respaldo.log` de esa carpeta.
+6. Volver a hacer doble clic en `instalar.cmd` para dejar programado el respaldo y entrar con los usuarios de siempre.
+
+Si la base ya tiene datos, `-Restaurar` se niega para no borrar trabajo por error; para reemplazarla de todos modos se agrega
+`-Forzar`. La restauracion se probo con PostgreSQL local; en Docker Desktop todavia no.
+
 ## Si algo falla
 
 - **No abre desde el telefono:** revisar que el PC este encendido, con Docker Desktop abierto, y que Tailscale este activo en

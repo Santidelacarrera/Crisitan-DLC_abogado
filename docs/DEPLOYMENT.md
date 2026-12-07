@@ -148,6 +148,11 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
   `COMPOSE_FILE` respaldaria la base de desarrollo. `verify-restore.sh` necesita el mismo `COMPOSE_FILE`.
   La purga ocurre solo despues de crear y verificar el respaldo nuevo y solo toca archivos con el patron de respaldos.
   Copiarlo fuera del servidor (por ejemplo `rclone sync /var/backups/orbit remoto:orbit`; no probado aqui) y verificar la restauracion con `verify-restore.sh` periodicamente.
+- **Recuperar el sistema:** `BACKUP_PASSPHRASE=... COMPOSE_FILE=... FILES_SERVICE=api FILES_DIR=/data/storage infra/backup/restore.sh
+  <dir>/db-<marca>.dump.gpg` detiene API y worker, reemplaza la base `orbit` y los documentos, compara filas contra el conteo del
+  respaldo y vuelve a arrancar. Se niega si la base tiene estudios (`FORCE=1` para reemplazarla). Necesita el mismo `FILE_KEY` con que se
+  respaldaron los documentos. Probado con PostgreSQL local (2026-12-07), aun no sobre el Compose de produccion. En la oficina:
+  `respaldo.ps1 -Restaurar` (ver `infra/office/LEEME.md`).
 - **Alertas:** Prometheus envia a Alertmanager (`alertmanager:9093`); completar el receptor de `infra/monitoring/alertmanager.yml` y crear
   `infra/monitoring/alertmanager_smtp_password` (chmod 600) antes del primer arranque. `node-exporter` aporta disco y memoria del servidor
   (alerta con menos de 10 % de disco libre). Los logs de cada contenedor rotan a 5 archivos de 20 MB.
