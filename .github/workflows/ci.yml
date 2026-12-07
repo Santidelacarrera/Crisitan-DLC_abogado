@@ -23,8 +23,8 @@ jobs:
       - name: Rol de aplicacion sin privilegios (RLS)
         run: psql postgresql://orbit:orbit_dev@localhost:5433/orbit_test -f ../infra/db-init/01-app-role.sql
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa
-      - run: pip install -e ".[dev]"
-      - run: pip install --upgrade pip && pip install pip-audit && pip-audit --skip-editable
+      - run: pip install -c constraints.txt -e ".[dev]"
+      - run: pip install --upgrade pip && pip install pip-audit && pip-audit --skip-editable && pip-audit -r constraints.txt --no-deps --disable-pip
       - run: pytest -q
         env:
           SECRET_KEY: ci-secret-key-with-at-least-32-bytes!!
@@ -63,7 +63,7 @@ jobs:
       - name: Backend en un entorno virtual (los E2E lo buscan en backend/.venv)
         run: |
           python -m venv backend/.venv
-          backend/.venv/bin/pip install -e backend
+          backend/.venv/bin/pip install -c backend/constraints.txt -e backend
       - run: npm ci
         working-directory: frontend
       # Usa el Chrome que trae el runner (channel "chrome"); no descarga navegadores.

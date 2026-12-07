@@ -6,8 +6,9 @@ WORKDIR /app
 # INSTALL_EXTRAS="[embeddings]" agrega la busqueda semantica local; "[dev,embeddings]" para correr las pruebas.
 ARG INSTALL_EXTRAS=""
 # Las dependencias se instalan antes de copiar el codigo (con un paquete vacio): un cambio de codigo no las reinstala.
-COPY pyproject.toml ./
-RUN mkdir app && touch app/__init__.py     && pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir ".${INSTALL_EXTRAS}"
+# constraints.txt fija la version exacta de cada dependencia: reinstalar en otro dia produce la misma imagen.
+COPY pyproject.toml constraints.txt ./
+RUN mkdir app && touch app/__init__.py     && pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -c constraints.txt ".${INSTALL_EXTRAS}"
 COPY . .
 RUN pip install --no-cache-dir --no-deps --force-reinstall .
 # Los volumenes se montan en /data/storage (documentos) y /data/models (modelo de embeddings): si la carpeta no existe en la imagen, Docker la crea como root

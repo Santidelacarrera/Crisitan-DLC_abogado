@@ -44,6 +44,8 @@ Si una corrida se interrumpe, puede quedar un servidor ocupando el puerto: liber
   sesion solo puede agregarse a la lista de publicos de `tests/test_docs.py`, de forma explicita.
 - **Interfaz:** los controles necesitan etiqueta accesible (`aria-label`); los E2E los buscan por etiqueta, no por posicion. Un formulario nunca debe reiniciarse por una recarga de datos que no cambio su contenido.
 - **Cambios en recuperacion o en el enrutador del asistente:** corre `pytest tests/test_evals.py -s` y mira el informe; si mejora una pregunta dificil, muevela al conjunto principal.
+- **Dependencia nueva o actualizada:** edita `backend/pyproject.toml` y regenera `backend/constraints.txt` (versiones exactas que usan
+  Docker y el CI): `uv pip compile pyproject.toml --extra dev --extra embeddings --python-version 3.12 --universal --no-header -o constraints.txt`.
 - **Variable de entorno nueva:** documentala en `docs/DEPLOYMENT.md`.
 - **Migraciones:** nunca editar una ya aplicada; agregar una nueva. Probar con datos existentes (ver el patron de la 0010).
 - **Datos de prueba:** solo ficticios. Nada de informacion real de clientes ni credenciales.
