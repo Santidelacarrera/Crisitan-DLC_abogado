@@ -7,7 +7,7 @@ sigue sirviendo para correr lo mismo en un equipo local.
 
 | Capa | Resultado | Notas |
 |---|---|---|
-| Backend (pytest) | 337 pasan, 17 omitidas | Incluye 6 nuevas de supresion. Las omitidas necesitan un servicio externo (LLM real, embeddings, ClamAV, Redis). |
+| Backend (pytest) | 349 pasan, 17 omitidas | Incluye 6 nuevas de supresion y 11 del canal WhatsApp. Las omitidas necesitan un servicio externo (LLM real, embeddings, ClamAV, Redis). |
 | Frontend unitarias (Vitest 5) | 20 pasan | |
 | Frontend E2E (Playwright, Chromium) | 11 de 11 | Nueva: supresion de un cliente con nombre escrito. Incluye el control de desborde a 375 px. |
 | Dependencias | `npm audit` (todo, incluso desarrollo): 0; `pip-audit` sobre `constraints.txt`: 0 | Python con versiones exactas desde `backend/constraints.txt`. |
@@ -26,6 +26,7 @@ sigue sirviendo para correr lo mismo en un equipo local.
 - **Supresion definitiva** (Ley 21.719) de clientes, expedientes y documentos, con nombre escrito como confirmacion, permiso `data:erase` y auditoria sin nombres. Antes no habia forma de borrar un documento subido por error.
 - **Restauracion real**: `infra/backup/restore.sh` y `respaldo.ps1 -Restaurar`, con guia para un PC nuevo en `infra/office/LEEME.md`. Probado con PostgreSQL local; falta sobre Docker Desktop.
 - El instalador de la oficina avisa si el disco no esta cifrado (la base no lo esta por si sola) y copia cada respaldo a Google Drive.
+- **Asistente por WhatsApp, version 1** (solo lectura, solo texto, chats individuales): webhook firmado por Meta, numero vinculado con MFA, mismo asistente y permisos que la web, historial cifrado 365 dias. Sin probar con Meta: requiere cuenta de WhatsApp Business. La voz requiere un equipo con GPU.
 - Versiones exactas de Python (`backend/constraints.txt`) para que reinstalar otro dia produzca la misma imagen; Vitest 5.
 
 ## Corregido en la revision del 2026-11-26
