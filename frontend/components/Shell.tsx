@@ -15,6 +15,7 @@ const NAV: { href: string; label: string; permission?: string }[] = [
   { href: "/documents", label: "Documentos" },
   { href: "/calendar", label: "Calendario" },
   { href: "/judicial", label: "Judicial Intelligence", permission: "judicial:query" },
+  { href: "/reconciliation", label: "Conciliación de gastos", permission: "cases:read" },
   { href: "/assistant", label: "ORBIT AI" },
   { href: "/users", label: "Usuarios y permisos", permission: "users:manage" },
   { href: "/audit", label: "Auditoria", permission: "audit:read" },

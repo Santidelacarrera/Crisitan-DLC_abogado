@@ -4,7 +4,7 @@ export class ApiError extends Error {
   }
 }
 
-function csrfToken(): string {
+export function csrfToken(): string {
   const match = document.cookie.match(/(?:^|; )orbit_csrf=([^;]+)/);
   return match ? decodeURIComponent(match[1]) : "";
 }
@@ -57,4 +57,21 @@ export type EventRow = { id: number; kind: string; title: string; starts_at: str
 
 export function errorText(e: unknown): string {
   return e instanceof ApiError ? String(e.detail) : "Error inesperado";
+}
+
+export async function apiDownload(path: string, body: FormData): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(`/api/v1${path}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "x-csrf-token": csrfToken() },
+    body,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.detail ?? res.statusText);
+  }
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  const plain = disposition.match(/filename="?([^";]+)"?/i)?.[1];
+  return { blob: await res.blob(), filename: encoded ? decodeURIComponent(encoded) : (plain ?? "conciliacion") };
 }

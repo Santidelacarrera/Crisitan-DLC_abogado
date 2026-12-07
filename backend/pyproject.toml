@@ -23,6 +23,7 @@ dependencies = [
     "prometheus-client>=0.20",
     "redis>=5",
     "pgvector>=0.3",
+    "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]

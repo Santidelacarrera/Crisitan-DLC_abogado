@@ -16,6 +16,7 @@ from app.modules.clients.router import router as clients_router
 from app.modules.documents.router import router as documents_router
 from app.modules.judicial.router import router as judicial_router
 from app.modules.identity.router import router as identity_router
+from app.modules.reconciliation.router import router as reconciliation_router
 
 observability.configure_logging()
 
@@ -48,6 +49,7 @@ app.include_router(calendar_router, prefix="/api/v1")
 app.include_router(judicial_router, prefix="/api/v1")
 app.include_router(assistant_router, prefix="/api/v1")
 app.include_router(whatsapp_router, prefix="/api/v1")
+app.include_router(reconciliation_router, prefix="/api/v1")
 
 
 @app.get("/api/health")

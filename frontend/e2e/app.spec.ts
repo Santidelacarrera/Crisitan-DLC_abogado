@@ -243,7 +243,7 @@ test("movil: ninguna pantalla se desborda horizontalmente a 375 px", async ({ br
   const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
   const page = await context.newPage();
   await login(page, LAWYER);
-  const rutas = ["/", "/cases", "/clients", "/documents", "/calendar", "/judicial", "/assistant", "/users", "/audit", "/notifications", "/profile"];
+  const rutas = ["/", "/cases", "/clients", "/documents", "/calendar", "/judicial", "/reconciliation", "/assistant", "/users", "/audit", "/notifications", "/profile"];
   const desbordadas: string[] = [];
   for (const ruta of rutas) {
     await page.goto(ruta);

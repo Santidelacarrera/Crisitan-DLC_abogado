@@ -56,6 +56,12 @@ Encontrado en la revision de codigo:
 - La prueba E2E del calendario fallaba los sabados por la tarde (el evento caia en la semana siguiente).
 - Nuevo: `scripts/archive_audit.py` (archivado cifrado y verificado de auditoria antigua, con restauracion), secretos desde archivos (`SECRETS_DIR`), `infra/ci-local.ps1`, revision publica de proveedores judiciales y decision documentada sobre el cifrado del texto extraido.
 
+## Nuevo: conciliacion de gastos de notificacion vs. pagos/recuperos HDI (2026-12-07)
+
+Carga de dos `.xlsx`, cruce por siniestro, estados, alertas, KPIs, detalle y exportacion (`docs/CONCILIACION_GASTOS.md`).
+Probado solo con planillas ficticias: falta correrlo con los archivos reales y confirmar si todos los conceptos del cheque
+deben sumarse contra el gasto de notificacion.
+
 ## Estado por fase
 
 | Fase | Estado | Detalle |
