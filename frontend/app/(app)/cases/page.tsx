@@ -29,7 +29,7 @@ export default function CasesPage() {
         Expedientes
       </PageTitle>
       {creating && <NewCase onClose={() => { setCreating(false); cases.reload(); }} />}
-      <div className="mb-3 flex gap-2">
+      <div className="mb-3 flex flex-wrap gap-2">
         <input className="input max-w-xs" placeholder="Buscar nombre, caratula, ROL, RIT, RUC" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input w-40" aria-label="Filtrar por materia" value={materia} onChange={(e) => setMateria(e.target.value)}>
           <option value="">Todas las materias</option>
