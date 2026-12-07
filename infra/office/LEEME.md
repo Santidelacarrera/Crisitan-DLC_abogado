@@ -37,6 +37,11 @@ iniciada (se puede bloquear la pantalla con Windows + L; la app sigue funcionand
 **Muy importante:** copiar `infra\office\.env.office` y `infra\office\respaldo.env` a un pendrive guardado en un lugar seguro.
 Ahi estan las claves que cifran los documentos y los respaldos: si el PC se pierde y no estan esas claves, no se puede recuperar nada.
 
+**Cifrado del disco:** los documentos van cifrados por la app, pero la base de datos (clientes, causas, notas) queda en el disco
+de Docker sin cifrar. Antes de instalar, activar **Cifrado de dispositivo** (Configuracion > Privacidad y seguridad) o
+**BitLocker** (Windows Pro) y guardar la clave de recuperacion fuera del PC. Si el disco no esta cifrado, el instalador avisa y
+pregunta si continuar.
+
 ## 4. Usarla desde el telefono
 
 1. Instalar la app **Tailscale** (App Store o Google Play) e iniciar sesion con la misma cuenta.
@@ -74,9 +79,10 @@ o se comparte solo este PC con ellos desde el menu `...` > Share.
 
 - Se hacen solos todos los dias a las 13:00 en `Documentos\ORBIT respaldos` (cifrados; se guardan 30 dias). El resultado queda
   en `respaldo.log` dentro de esa carpeta.
-- Para tener copia fuera del PC: instalar Google Drive para escritorio y mover esa carpeta dentro de Google Drive, o copiarla
-  cada cierto tiempo a un disco externo. Si se cambia la carpeta, editar la tarea "ORBIT LEGAL respaldo" en el Programador de
-  tareas y agregar `-Destino "ruta nueva"` al final de los argumentos.
+- **Copia fuera del PC en Google Drive:** instalar [Google Drive para escritorio](https://www.google.com/drive/download/) e iniciar
+  sesion antes de `instalar.cmd`. El instalador encuentra la carpeta "Mi unidad" y cada respaldo se copia ademas a
+  `Mi unidad\ORBIT respaldos` (ya cifrado: Google no puede leerlo). Si Google Drive se instala despues, volver a hacer doble clic en
+  `instalar.cmd`. El resultado de la copia tambien queda en `respaldo.log`.
 - Para comprobar que un respaldo se puede restaurar (no toca los datos reales), en PowerShell:
   `C:\OrbitLegal\infra\office\respaldo.ps1 -Verificar "C:\ruta\db-<fecha>.dump.gpg"`
 

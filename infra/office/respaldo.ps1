@@ -1,8 +1,10 @@
 # Respaldo cifrado (base de datos y documentos) con infra/backup/backup.sh, ejecutado dentro de un contenedor porque Windows
 # no trae bash ni gpg. Lo programa instalar.ps1 a diario; conserva 30 dias.
-# Uso: respaldo.ps1 [-Destino C:\ruta] | respaldo.ps1 -Verificar C:\ruta\db-<marca>.dump.gpg (restaura en una base temporal y compara).
-# Para tener copia fuera del PC, usa como -Destino una carpeta sincronizada (Google Drive, OneDrive) o copia la carpeta a un disco.
-param([string]$Destino = "$env:USERPROFILE\Documents\ORBIT respaldos", [string]$Verificar)
+# Uso: respaldo.ps1 [-Destino C:\ruta] [-Copia "G:\Mi unidad\ORBIT respaldos"] | respaldo.ps1 -Verificar C:\ruta\db-<marca>.dump.gpg
+# (-Verificar restaura en una base temporal y compara).
+# -Copia replica los respaldos en una carpeta sincronizada (Google Drive para escritorio) para tener copia fuera del PC.
+# El respaldo se crea primero en -Destino, en el disco local: Docker no puede montar la unidad virtual de Google Drive.
+param([string]$Destino = "$env:USERPROFILE\Documents\ORBIT respaldos", [string]$Copia, [string]$Verificar)
 $ErrorActionPreference = "Stop"
 
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -29,4 +31,28 @@ $out = docker run --rm `
 $code = $LASTEXITCODE
 $out | ForEach-Object { "$_" } | Add-Content $log
 Add-Content $log "$(Get-Date -Format s) termino con codigo $code"
+
+if ($Copia -and -not $Verificar -and $code -eq 0) {
+    # Replica exacta de los respaldos locales: lo que backup.sh purgo por antiguedad tambien sale de la copia.
+    $patterns = "db-*.dump.gpg", "files-*.tar.gz.gpg", "manifest-*.sha256", "counts-*.txt"
+    try {
+        $ErrorActionPreference = "Stop"
+        New-Item -ItemType Directory -Force $Copia | Out-Null
+        $local = Get-ChildItem -File -Include $patterns -Path "$Destino\*"
+        $names = $local | ForEach-Object Name
+        $copied = 0
+        foreach ($f in $local) {
+            $target = Join-Path $Copia $f.Name
+            if (-not (Test-Path $target) -or (Get-Item $target).Length -ne $f.Length) { Copy-Item $f.FullName $target -Force; $copied++ }
+        }
+        $removed = 0
+        Get-ChildItem -File -Include $patterns -Path "$Copia\*" | Where-Object { $names -notcontains $_.Name } |
+            ForEach-Object { Remove-Item $_.FullName; $removed++ }
+        Add-Content $log "$(Get-Date -Format s) copia en $Copia`: $copied copiados, $removed purgados"
+    }
+    catch {
+        Add-Content $log "$(Get-Date -Format s) fallo la copia en $Copia`: $($_.Exception.Message)"
+        exit 3
+    }
+}
 exit $code
