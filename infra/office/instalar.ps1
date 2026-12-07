@@ -146,6 +146,13 @@ if ($real) {
     Write-Host "== Publicando la app dentro de Tailscale (HTTPS)"
     # La primera vez Tailscale puede pedir activar HTTPS en su panel: abre el enlace que muestre y vuelve a ejecutar.
     Invoke-Checked "tailscale serve" { & $tailscale serve --bg http://127.0.0.1:8080 }
+    if ($cfg.WHATSAPP_ENABLED -eq "true") {
+        # Meta solo entrega mensajes a una URL publica. Funnel publica en internet SOLO la ruta del webhook (que exige la firma
+        # de Meta); el resto de la app sigue visible solo dentro de Tailscale.
+        Write-Host "== Publicando solo el webhook de WhatsApp (Tailscale Funnel)"
+        Invoke-Checked "tailscale funnel" { & $tailscale funnel --bg --set-path /api/v1/whatsapp/webhook http://127.0.0.1:8080/api/v1/whatsapp/webhook }
+        Write-Host "URL del webhook para Meta: https://$Dominio/api/v1/whatsapp/webhook"
+    }
 
     Write-Host "== Programando el respaldo diario (13:00)"
     # Copia fuera del PC (decision del titular, 2026-12-07): Google Drive para escritorio, en modo transmision (unidad G:,

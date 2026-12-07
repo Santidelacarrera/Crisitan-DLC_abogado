@@ -1,6 +1,9 @@
 # Asistente por WhatsApp y voz: especificacion
 
-Estado: PROPUESTO, sin implementar. Requiere revision de arquitectura y seguridad (Opus) y revision legal antes de codificar (seccion 10).
+Estado (2026-12-07): **version 1 implementada, sin probar con Meta.** Chats individuales (Plan B), solo texto, solo lectura, con el
+mismo asistente, permisos y RLS que la web; numero vinculado con MFA; webhook con firma de Meta; historial cifrado 365 dias;
+auditoria de cada consulta. Falta: la prueba con un numero real de Meta (seccion 2), el grupo (Plan A), la voz (seccion 6, necesita
+un equipo con GPU) y el cifrado por organizacion (seccion 9.2; hoy se usa `FILE_KEY`). Configuracion en `infra/office/LEEME.md`.
 Version: 3 (2026-12-03). Reemplaza las versiones 1 y 2.
 Relacionado: `docs/SECURITY.md`, `docs/legal/INVENTARIO_DE_DATOS.md`, `docs/legal/RIESGOS.md`, `backend/app/modules/identity/permissions.py`, `backend/app/modules/assistant/` (memoria episodica, seudonimizacion, deteccion de inyeccion), `backend/evals/`, `backend/app/core/config.py` (`ASSISTANT_EPISODE_RETENTION_DAYS`).
 

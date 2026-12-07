@@ -9,6 +9,7 @@ from app.core import observability
 from app.modules.documents import embeddings
 
 from app.modules.assistant.router import router as assistant_router
+from app.modules.whatsapp.router import router as whatsapp_router
 from app.modules.calendar.router import router as calendar_router
 from app.modules.cases.router import router as cases_router
 from app.modules.clients.router import router as clients_router
@@ -46,6 +47,7 @@ app.include_router(documents_router, prefix="/api/v1")
 app.include_router(calendar_router, prefix="/api/v1")
 app.include_router(judicial_router, prefix="/api/v1")
 app.include_router(assistant_router, prefix="/api/v1")
+app.include_router(whatsapp_router, prefix="/api/v1")
 
 
 @app.get("/api/health")

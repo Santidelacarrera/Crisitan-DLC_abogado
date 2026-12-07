@@ -93,3 +93,7 @@ ademas del aislamiento por organizacion y, cuando corresponde, por expediente.
 | POST | `/api/v1/users/{user_id}/mfa/reset` | `users:manage` |
 | PATCH | `/api/v1/users/{user_id}/password` | `users:manage` |
 | PATCH | `/api/v1/users/{user_id}/role` | `users:manage` |
+| DELETE | `/api/v1/whatsapp/link` | `cases:read` |
+| POST | `/api/v1/whatsapp/link` | `cases:read` |
+| GET | `/api/v1/whatsapp/webhook` | Publica |
+| POST | `/api/v1/whatsapp/webhook` | Publica |

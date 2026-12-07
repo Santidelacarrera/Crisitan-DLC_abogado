@@ -52,8 +52,10 @@ def test_rotation_reencrypts_everything_so_the_old_key_is_no_longer_needed(lawye
     assert rotate(dry_run=True) == dry
 
     stats = rotate()
-    assert stats == {"files_rotated": 1, "files_current": 0, "mfa_rotated": 1, "mfa_current": 0, "unreadable": 0}
-    assert rotate() == {"files_rotated": 0, "files_current": 1, "mfa_rotated": 0, "mfa_current": 1, "unreadable": 0}
+    assert stats == {"files_rotated": 1, "files_current": 0, "mfa_rotated": 1, "mfa_current": 0, "whatsapp_rotated": 0,
+                     "whatsapp_current": 0, "unreadable": 0}
+    assert rotate() == {"files_rotated": 0, "files_current": 1, "mfa_rotated": 0, "mfa_current": 1, "whatsapp_rotated": 0,
+                        "whatsapp_current": 0, "unreadable": 0}
 
     monkeypatch.setattr(settings, "file_key_previous", None)
     assert lawyer.get(f"/api/v1/documents/{doc_id}/file").content == pdf

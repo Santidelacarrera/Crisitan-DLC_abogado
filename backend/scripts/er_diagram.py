@@ -13,6 +13,7 @@ from app.modules.clients import models as _clients  # noqa: F401
 from app.modules.documents import models as _documents  # noqa: F401
 from app.modules.identity import models as _identity  # noqa: F401
 from app.modules.judicial import models as _judicial  # noqa: F401
+from app.modules.whatsapp import models as _whatsapp  # noqa: F401
 
 
 def mermaid() -> str:

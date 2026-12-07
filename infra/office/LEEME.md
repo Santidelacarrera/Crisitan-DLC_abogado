@@ -75,6 +75,22 @@ o se comparte solo este PC con ellos desde el menu `...` > Share.
   - Para cambiar la decision o las claves: abrir `infra\office\.env.office` con el Bloc de notas, borrar las lineas que
     empiezan con `LLM_`, guardar y volver a hacer doble clic en `instalar.cmd`; preguntara de nuevo.
 
+## Asistente por WhatsApp (opcional, version 1: solo lectura y solo texto)
+
+Requiere una cuenta de **Meta Business** verificada, una app en https://developers.facebook.com con el producto WhatsApp y un
+**numero exclusivo** para el asistente. Cada persona consulta desde su propio chat con ese numero (todavia no en un grupo).
+
+1. Abrir `infra\office\.env.office` con el Bloc de notas y agregar (los valores salen del panel de la app de Meta):
+   `WHATSAPP_ENABLED=true`, `WHATSAPP_PHONE_NUMBER_ID=...`, `WHATSAPP_ACCESS_TOKEN=...` (token permanente de un usuario del
+   sistema), `WHATSAPP_APP_SECRET=...` y `WHATSAPP_VERIFY_TOKEN=` con una frase larga inventada.
+2. Volver a hacer doble clic en `instalar.cmd`. Publica en internet **solo** la direccion del webhook (Tailscale Funnel; la primera
+   vez puede pedir activarlo en el panel de Tailscale) y la muestra al final.
+3. En Meta, en WhatsApp > Configuracion, pegar esa URL y la misma `WHATSAPP_VERIFY_TOKEN`, y suscribirse al campo `messages`.
+4. Cada usuario entra a **Mi cuenta** en la app, escribe su numero y un codigo de su app autenticadora, y queda vinculado.
+
+Un numero no vinculado no recibe respuesta. Desactivar a un usuario le corta el canal. Los mensajes se guardan cifrados 365 dias
+y cada consulta queda en la auditoria. Las notas de voz reciben un aviso: el reconocimiento de voz local no esta instalado.
+
 ## Respaldos
 
 - Se hacen solos todos los dias a las 13:00 en `Documentos\ORBIT respaldos` (cifrados; se guardan 30 dias). El resultado queda

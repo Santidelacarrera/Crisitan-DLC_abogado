@@ -1,4 +1,4 @@
-"""Recifra archivos y secretos MFA con la clave nueva.
+"""Recifra archivos, secretos MFA e historial de WhatsApp con la clave nueva.
 
 Procedimiento:
   1. Genera una clave nueva y define FILE_KEY=<nueva> y FILE_KEY_PREVIOUS=<anterior>.
@@ -17,6 +17,7 @@ from app.core.crypto import cipher, only_primary_cipher
 from app.core.db import system_session
 from app.modules.documents.storage import storage
 from app.modules.identity.models import User
+from app.modules.whatsapp.models import WhatsAppMessage
 
 
 def needs_rotation(token: bytes) -> bool:
@@ -28,7 +29,8 @@ def needs_rotation(token: bytes) -> bool:
 
 
 def rotate(dry_run: bool = False) -> dict[str, int]:
-    stats = {"files_rotated": 0, "files_current": 0, "mfa_rotated": 0, "mfa_current": 0, "unreadable": 0}
+    stats = {"files_rotated": 0, "files_current": 0, "mfa_rotated": 0, "mfa_current": 0, "whatsapp_rotated": 0,
+             "whatsapp_current": 0, "unreadable": 0}
     for key in storage.keys():
         if key.endswith(".rotating"):
             continue
@@ -59,6 +61,19 @@ def rotate(dry_run: bool = False) -> dict[str, int]:
             if not dry_run:
                 user.mfa_secret_enc = rotated
             stats["mfa_rotated"] += 1
+        for message in db.scalars(select(WhatsAppMessage)):
+            token = message.body_enc.encode()
+            if not needs_rotation(token):
+                stats["whatsapp_current"] += 1
+                continue
+            try:
+                rotated = cipher().rotate(token).decode()
+            except InvalidToken:
+                stats["unreadable"] += 1
+                continue
+            if not dry_run:
+                message.body_enc = rotated
+            stats["whatsapp_rotated"] += 1
         if not dry_run:
             db.commit()
     return stats

@@ -77,6 +77,15 @@ class Settings(BaseSettings):
     trusted_proxy_hops: int = 0
     redis_url: str | None = None
     metrics_token: str | None = None
+    # Canal WhatsApp (Cloud API de Meta), solo lectura: ver docs/ASISTENTE_WHATSAPP_VOZ.md.
+    whatsapp_enabled: bool = False
+    whatsapp_verify_token: str | None = None
+    whatsapp_app_secret: str | None = None
+    whatsapp_access_token: str | None = None
+    whatsapp_phone_number_id: str | None = None
+    whatsapp_api_base: str = "https://graph.facebook.com/v26.0"
+    whatsapp_session_minutes: int = 30
+    whatsapp_retention_days: int = 365
     max_failed_logins: int = 5
     lockout_minutes: int = 15
 
@@ -109,6 +118,15 @@ class Settings(BaseSettings):
                 raise ValueError("LLM_ENABLED requiere LLM_API_KEY")
             if self.llm_provider == "openai_compatible" and not (self.llm_base_url and self.llm_model):
                 raise ValueError("El proveedor openai_compatible requiere LLM_BASE_URL y LLM_MODEL")
+        return self
+
+    @model_validator(mode="after")
+    def whatsapp_is_fully_configured(self) -> "Settings":
+        if self.whatsapp_enabled:
+            missing = [name for name in ("whatsapp_verify_token", "whatsapp_app_secret", "whatsapp_access_token",
+                                         "whatsapp_phone_number_id") if not getattr(self, name)]
+            if missing:
+                raise ValueError(f"WHATSAPP_ENABLED requiere {', '.join(m.upper() for m in missing)}")
         return self
 
     @model_validator(mode="after")

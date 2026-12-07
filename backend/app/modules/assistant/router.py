@@ -139,11 +139,17 @@ def chat(
     body: ChatIn, user: User = Depends(require("cases:read")), db: Session = Depends(get_db),
     llm: LlmClient | None = Depends(get_llm), fallback: LlmClient | None = Depends(get_fallback_llm),
 ):
+    return respond(db, user, body.message, [t.model_dump() for t in body.history], body.focus, llm, fallback)
+
+
+def respond(db: Session, user: User, message: str, history: list[dict], focus: Focus | None,
+            llm: LlmClient | None, fallback: LlmClient | None) -> dict:
+    """Una pregunta al asistente, con el LLM si esta disponible y por reglas si no. La usan la web y WhatsApp."""
     notice = None
     for client in (c for c in (llm, fallback) if c is not None):
         try:
-            focus = describe_focus(db, user, body.focus.case_ids, body.focus.document_ids) if body.focus else None
-            result = chat_with_tools(db, user, body.message, client, [t.model_dump() for t in body.history], focus)
+            described = describe_focus(db, user, focus.case_ids, focus.document_ids) if focus else None
+            result = chat_with_tools(db, user, message, client, history, described)
             audit.record(db, "assistant.llm_chat", org_id=user.organization_id, actor_id=user.id,
                          detail={"model": getattr(client, "model", None), "tools": result["tools_used"],
                                  "documents": sorted({s["id"] for s in result["sources"] if s.get("type") == "document"}),
@@ -153,8 +159,8 @@ def chat(
             return {"mode": "llm", "tool": None, "focus": _focus_of(db, result["sources"]), **result}
         except LlmError as exc:
             notice = f"llm_unavailable:{exc}"
-    chosen = planner.plan(body.message) or understand.plan(
-        db, user, body.message, body.focus.case_ids if body.focus else [], body.focus.document_ids if body.focus else [])
+    chosen = planner.plan(message) or understand.plan(
+        db, user, message, focus.case_ids if focus else [], focus.document_ids if focus else [])
     if isinstance(chosen, str):
         return {"mode": "rules", "notice": notice, "tool": None, "sources": [], "answer": chosen}
     if chosen is None:

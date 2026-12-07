@@ -13,6 +13,9 @@ PUBLIC_ENDPOINTS = {
     ("POST", "/api/v1/auth/login"),
     ("POST", "/api/v1/auth/password-reset/confirm"),
     ("POST", "/api/v1/auth/password-reset/request"),
+    # Webhook de Meta: sin sesion, pero solo acepta cuerpos firmados con WHATSAPP_APP_SECRET (o el token de verificacion).
+    ("GET", "/api/v1/whatsapp/webhook"),
+    ("POST", "/api/v1/whatsapp/webhook"),
 }
 
 

@@ -85,6 +85,6 @@ def test_features_reports_email_notifications_only_when_enabled(client, monkeypa
 
     assert client.get("/api/v1/auth/features").json()["email_notifications"] is False
     monkeypatch.setattr(settings, "smtp_host", "smtp.ejemplo.cl")
-    assert client.get("/api/v1/auth/features").json() == {"password_reset": True, "email_notifications": False}
+    assert client.get("/api/v1/auth/features").json() == {"password_reset": True, "email_notifications": False, "whatsapp": False}
     monkeypatch.setattr(settings, "notify_email", True)
     assert client.get("/api/v1/auth/features").json()["email_notifications"] is True

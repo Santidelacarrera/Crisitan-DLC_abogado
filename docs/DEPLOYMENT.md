@@ -91,6 +91,9 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
 | `RERANKER_MODEL` | No | Modelo de reranking de fastembed (`jinaai/jina-reranker-v2-base-multilingual`). |
 | `RERANKER_MIN_SCORE` | No | Relevancia minima para conservar un resultado (vacio: no filtra). Sin calibrar con documentos reales: en el corpus ficticio ningun umbral separa bien parafrasis correctas de resultados ajenos. |
 | `ASSISTANT_EPISODE_RETENTION_DAYS` | No | Dias que se conservan los resumenes de memoria del asistente (365); el worker borra los mas antiguos. Decision del titular (2026-12-07): 365. |
+| `WHATSAPP_ENABLED` | No | Canal WhatsApp de solo lectura (Cloud API de Meta). Exige `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID`. El webhook `/api/v1/whatsapp/webhook` debe ser publico (en la oficina, Tailscale Funnel solo para esa ruta) y rechaza todo lo que no venga firmado por Meta. Ver `docs/ASISTENTE_WHATSAPP_VOZ.md`. |
+| `WHATSAPP_API_BASE` | No | Base de la Graph API con su version (`https://graph.facebook.com/v26.0`); actualizarla cuando Meta retire la version. |
+| `WHATSAPP_SESSION_MINUTES` / `WHATSAPP_RETENTION_DAYS` | No | Minutos sin actividad tras los que el asistente olvida el contexto de la conversacion (30) y dias que se guarda el historial cifrado (365). |
 | `PUBLIC_SEARCH_ENABLED` | No | Ofrece al asistente la busqueda en fuentes juridicas publicas (false). Las consultas salen a Brave Search: requiere visto bueno legal (Ley 19.628 / 21.719). Sin clave el arranque falla. |
 | `PUBLIC_SEARCH_API_KEY` | Si se activa | Clave de Brave Search API. Secreto: solo en el gestor de secretos, nunca en el repositorio ni en logs. |
 | `PUBLIC_SEARCH_DOMAINS` | No | Dominios permitidos, como lista JSON (`["bcn.cl","pjud.cl"]`). Por defecto BCN/LeyChile, Poder Judicial, Tribunal Constitucional, Contraloria y Diario Oficial; lo que venga de otro dominio se descarta. |

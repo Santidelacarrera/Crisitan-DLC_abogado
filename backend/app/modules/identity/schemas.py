@@ -69,5 +69,6 @@ class UserOut(BaseModel):
     is_active: bool
     mfa_enabled: bool = False
     email_notifications: bool = True
+    whatsapp_number: str | None = None
     roles: list[str] = []
     permissions: list[str] = []
