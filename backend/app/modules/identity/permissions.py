@@ -13,6 +13,7 @@ ALL_PERMISSIONS = [
     "documents:approve",
     "calendar:write",
     "private_notes:write",
+    "data:erase",
 ]
 
 # Decision del titular (2026-12-03): la secretaria tiene los mismos permisos que el abogado.

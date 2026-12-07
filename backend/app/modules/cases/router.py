@@ -14,6 +14,7 @@ from app.modules.cases.models import (
 from app.modules.calendar.models import CalendarEvent, Task
 from app.modules.clients.models import Client, Counterparty
 from app.modules.documents.models import Document
+from app.modules.erasure.service import EraseIn, Erased, erase_case, matches_confirmation, remove_files
 from app.modules.identity.deps import require
 from app.modules.identity.models import User
 
@@ -360,3 +361,19 @@ def revoke_access(case_id: int, user_id: int, user: User = Depends(require("case
         audit.record(db, "case.access_revoked", org_id=user.organization_id, actor_id=user.id,
                      entity="case", entity_id=case.id, detail={"user_id": user_id})
         db.commit()
+
+
+@router.post("/cases/{case_id}/erase")
+def erase_case_data(case_id: int, body: EraseIn, user: User = Depends(require("data:erase")),
+                    db: Session = Depends(get_db)):
+    """Supresion definitiva del expediente con sus documentos, eventos, tareas y notas. No se puede deshacer."""
+    case = get_case(db, user, case_id)
+    if not matches_confirmation(case.name, body.confirm):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "confirmation_mismatch")
+    out = Erased()
+    erase_case(db, case, out)
+    audit.record(db, "case.erased", org_id=user.organization_id, actor_id=user.id,
+                 entity="case", entity_id=case_id, detail=out.counts())
+    db.commit()
+    remove_files(out.storage_keys)
+    return {"erased": out.counts()}

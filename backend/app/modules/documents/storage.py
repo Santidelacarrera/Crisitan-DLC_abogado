@@ -19,6 +19,9 @@ class EncryptedFileStorage:
     def get(self, key: str) -> bytes:
         return cipher().decrypt((self.root / key).read_bytes())
 
+    def delete(self, key: str) -> None:
+        (self.root / key).unlink(missing_ok=True)
+
     def keys(self) -> list[str]:
         return [p.relative_to(self.root).as_posix() for p in sorted(self.root.rglob("*")) if p.is_file()]
 

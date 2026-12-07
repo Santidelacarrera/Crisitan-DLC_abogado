@@ -14,6 +14,7 @@ from app.modules.cases.router import get_case, visible_cases
 from app.modules.documents import antivirus, embeddings, service, text as doctext
 from app.modules.documents.models import Document, DocumentChunk, DocumentExtraction, DocumentVersion
 from app.modules.documents.storage import storage
+from app.modules.erasure.service import EraseIn, Erased, erase_documents, matches_confirmation, remove_files
 from app.modules.identity.deps import require
 from app.modules.identity.models import User
 
@@ -372,3 +373,19 @@ def _semantic_extras(db: Session, user: User, q: str, limit: int, already: set[i
         extras.append({"document_id": document_id, "page": page, "snippet": chunk_text[:220], "_text": chunk_text,
                        "score": float(similarity), "match": "semantica", "similarity": round(float(similarity), 2)})
     return extras[:max(0, min(limit, 50))]
+
+
+@router.post("/documents/{document_id}/erase")
+def erase_document(document_id: int, body: EraseIn, user: User = Depends(require("data:erase")),
+                   db: Session = Depends(get_db)):
+    """Supresion definitiva del documento, sus versiones, texto y datos extraidos. No se puede deshacer."""
+    doc = _get_document(db, user, document_id)
+    if not matches_confirmation(doc.filename, body.confirm):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "confirmation_mismatch")
+    out = Erased()
+    erase_documents(db, user.organization_id, [doc], out)
+    audit.record(db, "document.erased", org_id=user.organization_id, actor_id=user.id,
+                 entity="document", entity_id=document_id, detail=out.counts())
+    db.commit()
+    remove_files(out.storage_keys)
+    return {"erased": out.counts()}
