@@ -80,6 +80,8 @@ ademas del aislamiento por organizacion y, cuando corresponde, por expediente.
 | GET | `/api/v1/judicial/queries` | `judicial:query` |
 | GET | `/api/v1/notifications` | `cases:read` |
 | POST | `/api/v1/notifications/{notification_id}/read` | `cases:read` |
+| POST | `/api/v1/reconciliation/notification-expenses` | `cases:read` |
+| POST | `/api/v1/reconciliation/notification-expenses/export` | `cases:read` |
 | GET | `/api/v1/search` | `cases:read` |
 | GET | `/api/v1/tasks` | `cases:read` |
 | POST | `/api/v1/tasks` | `calendar:write` |
