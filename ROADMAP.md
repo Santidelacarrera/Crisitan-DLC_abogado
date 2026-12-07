@@ -1,7 +1,8 @@
 # Roadmap y estado real (2026-12-07)
 
-El CI de GitHub vuelve a ejecutarse desde el 03-dic (estuvo detenido del 18-nov al 01-dic por facturacion). `infra/ci-local.ps1`
-sigue sirviendo para correr lo mismo en un equipo local.
+**El CI de GitHub vuelve a estar detenido por facturacion:** corrio el 03-dic, pero el 07-dic GitHub no inicio los jobs ("recent
+account payments have failed or your spending limit needs to be increased"). Las cifras de abajo salen de ejecuciones locales
+equivalentes; `infra/ci-local.ps1` corre lo mismo en un equipo local.
 
 ## Pruebas (2026-12-07, entorno limpio, rama de la auditoria)
 
@@ -81,6 +82,7 @@ Encontrado en la revision de codigo:
 ## Pendiente, por quien lo puede hacer
 
 **Tuyo (datos, cuentas, equipo)**
+0. Regularizar la facturacion de GitHub (Settings > Billing and plans) para que el CI vuelva a ejecutarse.
 1. Revocar la clave de Groq compartida en el chat y crear otra.
 2. Instalar en el PC de la oficina (con cifrado de disco y Google Drive para escritorio) y probar una restauracion.
 3. Escaneos reales de prueba (pueden ir anonimizados) para validar el OCR y las extracciones fuera del laboratorio.
