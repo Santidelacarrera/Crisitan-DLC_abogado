@@ -48,6 +48,8 @@ MFA, bloqueo por intentos, auditoria, respaldos cifrados con restauracion verifi
 1. ¿Quien es el responsable y quien el encargado si el estudio contrata hosting o un tercero opera el sistema?
 2. ¿Basta el mandato con el cliente como base de licitud para procesar sus documentos con herramientas de IA, o se requiere consentimiento especifico?
 3. ¿Se pueden enviar datos de clientes a un proveedor de IA fuera de Chile? ¿Con que contrato y garantias (Ley 21.719, transferencias internacionales)?
+   Decision del titular (2026-12-07): se aprueba enviar datos de clientes a la IA externa (Gemini principal, Groq respaldo), con la
+   seudonimizacion de RUT, correos y celulares que ya aplica el sistema. Quedan por documentar el contrato y las garantias.
 4. Plazos de retencion y eliminacion: memoria del asistente 365 dias con borrado automatico (decision del titular, 2026-12-07); la
    auditoria se conserva en linea al menos 365 dias y despues puede archivarse cifrada a mano (`scripts/archive_audit.py`). Expedientes y documentos no
    caducan solos: se archivan o se suprimen a pedido.

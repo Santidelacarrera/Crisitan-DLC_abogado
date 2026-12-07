@@ -1,21 +1,32 @@
-# Roadmap y estado real (2026-12-01)
+# Roadmap y estado real (2026-12-07)
 
-**El CI de GitHub no se esta ejecutando:** desde el 18-nov (sigue igual el 01-dic) GitHub no inicia los jobs por un problema de facturacion de la cuenta
-(pago fallido o limite de gasto). Mientras tanto, `powershell -File infra/ci-local.ps1 -Container` corre lo mismo en el equipo local;
-las cifras de abajo salen de esas ejecuciones locales. Al revisarlo aparecio que el job de frontend nunca podia pasar (`npm test` no
-existia): corregido.
+El CI de GitHub vuelve a ejecutarse desde el 03-dic (estuvo detenido del 18-nov al 01-dic por facturacion). `infra/ci-local.ps1`
+sigue sirviendo para correr lo mismo en un equipo local.
 
-## Pruebas (2026-12-01, locales, sobre `main` en dde9378)
+## Pruebas (2026-12-07, entorno limpio, rama de la auditoria)
 
 | Capa | Resultado | Notas |
 |---|---|---|
-| Backend (pytest) | 327 pasan, 21 omitidas | Las omitidas necesitan algo externo y se corrieron aparte, abajo. La clave del LLM (`LLM_LIVE_TEST=1`) es la unica que consume cuota. |
-| Servicios reales | Redis 4/4; embeddings mpnet 13/13 y reranker 2/2; contenedor con Tesseract 5.5 y ClamAV real 37/37 (OCR, antivirus, documentos, versiones) | Ejecutadas por separado: comparten la base `orbit_test` y no pueden correr a la vez. |
-| Frontend unitarias (Vitest) | 20 pasan | API (sesion vencida, MFA exigido), ingreso con MFA, rangos del calendario, formulario de expediente. |
-| Frontend E2E (Playwright + Chrome) | 10 de 10 | Cabeceras (anti-enmarcado y CSP con nonce, sin violaciones), ingreso, exportacion de datos de un cliente, redireccion por MFA exigido, flujo completo del abogado, calendario, MFA con codigos de respaldo, restricciones de la secretaria, tablet y sin desborde a 375 px. Corre contra el build de produccion. |
-| Dependencias | `npm audit --omit=dev`: 0; `pip-audit`: 0 | Next 16.4.6 cerro el `postcss` anidado de Next 15. |
+| Backend (pytest) | 337 pasan, 17 omitidas | Incluye 6 nuevas de supresion. Las omitidas necesitan un servicio externo (LLM real, embeddings, ClamAV, Redis). |
+| Frontend unitarias (Vitest 5) | 20 pasan | |
+| Frontend E2E (Playwright, Chromium) | 11 de 11 | Nueva: supresion de un cliente con nombre escrito. Incluye el control de desborde a 375 px. |
+| Dependencias | `npm audit` (todo, incluso desarrollo): 0; `pip-audit` sobre `constraints.txt`: 0 | Python con versiones exactas desde `backend/constraints.txt`. |
 
 **Nada se probo con documentos reales de clientes ni con escaneos reales:** el OCR, las extracciones y los embeddings se midieron con documentos ficticios o generados.
+
+## Decisiones del titular (2026-12-07)
+
+- La IA externa (Gemini como principal, Groq como respaldo) puede recibir datos de clientes. Sigue con seudonimizacion de RUT, correos y celulares.
+- La secretaria tiene todos los permisos del abogado, incluida la gestion de usuarios (confirmado; decidido el 03-dic).
+- Retencion: memoria del asistente 365 dias; auditoria en linea al menos 365 dias.
+- Copia de respaldo fuera del PC: Google Drive para escritorio.
+
+## Agregado en la auditoria del 2026-12-07
+
+- **Supresion definitiva** (Ley 21.719) de clientes, expedientes y documentos, con nombre escrito como confirmacion, permiso `data:erase` y auditoria sin nombres. Antes no habia forma de borrar un documento subido por error.
+- **Restauracion real**: `infra/backup/restore.sh` y `respaldo.ps1 -Restaurar`, con guia para un PC nuevo en `infra/office/LEEME.md`. Probado con PostgreSQL local; falta sobre Docker Desktop.
+- El instalador de la oficina avisa si el disco no esta cifrado (la base no lo esta por si sola) y copia cada respaldo a Google Drive.
+- Versiones exactas de Python (`backend/constraints.txt`) para que reinstalar otro dia produzca la misma imagen; Vitest 5.
 
 ## Corregido en la revision del 2026-11-26
 
@@ -54,7 +65,7 @@ Encontrado en la revision de codigo:
 | 4 Workflow | Hecha | Eventos, tareas, notificaciones (app y correo generico), vistas lista/dia/semana/mes, plazos solo sugeridos. |
 | 5 Judicial | Parcial por diseno | Solo importacion manual y comparacion. Sin fuente automatica: requiere autorizacion. |
 | 6 ORBIT AI | Hecha con limites | Reglas por defecto; modo LLM opcional probado con Groq y datos ficticios: embeddings mpnet, fragmentos por seccion y fusion por rango, reranker opcional (apagado), seudonimizacion hacia el LLM, verificacion de cifras y citas, deteccion de instrucciones escondidas, memoria por expediente (a pedido, privada, 365 dias), fuentes juridicas publicas (apagada, requiere visto bueno legal) y comparacion de versiones. Ver `docs/AI_RAG.md`. |
-| 7 Hardening | Parcial | Verificacion previa, rendimiento medido, metricas y alertas validadas, respaldos cifrados con restauracion verificada, rotacion de claves, archivado de auditoria, secretos por archivo. Faltan: auditoria independiente, desplegar y probar en un servidor real, programar respaldos y copias externas. |
+| 7 Hardening | Parcial | Verificacion previa, rendimiento medido, metricas y alertas validadas, respaldos cifrados con restauracion verificada, rotacion de claves, archivado de auditoria, secretos por archivo. Respaldo diario programado y copia en Google Drive en la instalacion de oficina; restauracion completa con `restore.sh`. Faltan: auditoria independiente e instalar y probar en el PC real de la oficina. |
 
 ## Medidas con numeros (detalle y limites en los documentos enlazados)
 
@@ -68,20 +79,16 @@ Encontrado en la revision de codigo:
 
 ## Pendiente, por quien lo puede hacer
 
-**Tuyo (datos, decisiones, cuentas)**
-1. Regularizar la facturacion de GitHub para que el CI vuelva a ejecutarse.
-2. Escaneos reales de prueba (pueden ir anonimizados) para validar el OCR y las extracciones fuera del laboratorio.
-3. Probar el asistente y la extraccion con Gemini real (`gemini-4-hydrogen` por la API compatible con OpenAI): hoy solo esta probado con transporte simulado; Groq si se probo con la API real. Para medirlo: `LLM_LIVE_TEST=1` con `LLM_BASE_URL`/`LLM_MODEL` de Gemini en `backend/.env`.
-3b. Decidir, con asesoria legal, si el modo LLM, la extraccion con LLM y la busqueda en fuentes publicas pueden usarse con datos de clientes; el plazo de retencion de la memoria del asistente y de la auditoria; y como atender solicitudes de supresion de datos (el acceso y la portabilidad ya existen). Hoy el LLM y la busqueda publica estan apagados.
-4. Revocar la clave de Groq compartida en el chat y crear otra.
-5. Enviar (tras revisarla) la solicitud a la Corporacion Administrativa; si se considera un proveedor tercero, enviarle las preguntas de `docs/JUDICIAL_INTEGRATION.md`.
-6. Revision legal con `docs/legal/` y una auditoria de seguridad independiente.
-
-**Del operador del servidor**
-7. Desplegar con `infra/prod/` sobre un volumen cifrado, correr `python -m app.preflight`, programar el respaldo (`infra/backup/`), copiarlo fuera del servidor y conectar un Alertmanager.
-8. Repetir la prueba de carga en ese servidor (la actual es de un portatil con el generador en la misma maquina).
+**Tuyo (datos, cuentas, equipo)**
+1. Revocar la clave de Groq compartida en el chat y crear otra.
+2. Instalar en el PC de la oficina (con cifrado de disco y Google Drive para escritorio) y probar una restauracion.
+3. Escaneos reales de prueba (pueden ir anonimizados) para validar el OCR y las extracciones fuera del laboratorio.
+4. Probar el asistente y la extraccion con Gemini real (`LLM_LIVE_TEST=1` con la clave en `backend/.env`); hoy solo con transporte simulado. Groq si se probo con la API real.
+5. Cuenta SMTP para recuperacion de contrasena y avisos.
+6. Revision legal con `docs/legal/` y una auditoria de seguridad independiente; enviar la solicitud a la Corporacion Administrativa.
+7. Para el asistente por WhatsApp: cuenta de WhatsApp Business Platform (Meta) y la prueba de grupo de `docs/ASISTENTE_WHATSAPP_VOZ.md`.
 
 **Tecnico que requiere cuentas o datos que no hay**
-9. Probar el proveedor Anthropic real y la API real de Brave (solo con transporte simulado).
-10. Medir reranker y modelos mayores con documentos reales; revision en un telefono real (la emulada a 375 px ya se hizo).
-11. Gestor de secretos con rotacion y registro de accesos (KMS, Vault); hoy los secretos pueden venir de archivos, sin rotacion automatica.
+8. Probar el proveedor Anthropic real y la API real de Brave (solo con transporte simulado): requieren sus claves.
+9. Medir reranker y modelos mayores con documentos reales; repetir la prueba de carga en el PC de la oficina.
+10. Gestor de secretos con rotacion (KMS, Vault): hoy los secretos vienen de archivos protegidos, sin rotacion automatica.
