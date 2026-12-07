@@ -90,7 +90,10 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
 | `RERANKER_ENABLED` | No | Reordena los candidatos de busqueda (texto y semantica) con un cross-encoder local (false). Requiere `pip install '.[embeddings]'`; descarga ~1,1 GB la primera vez y usa CPU en cada busqueda. Ver `docs/AI_RAG.md` antes de activarlo. |
 | `RERANKER_MODEL` | No | Modelo de reranking de fastembed (`jinaai/jina-reranker-v2-base-multilingual`). |
 | `RERANKER_MIN_SCORE` | No | Relevancia minima para conservar un resultado (vacio: no filtra). Sin calibrar con documentos reales: en el corpus ficticio ningun umbral separa bien parafrasis correctas de resultados ajenos. |
-| `ASSISTANT_EPISODE_RETENTION_DAYS` | No | Dias que se conservan los resumenes de memoria del asistente (365); el worker borra los mas antiguos. Definirlo con la politica de retencion del estudio. |
+| `ASSISTANT_EPISODE_RETENTION_DAYS` | No | Dias que se conservan los resumenes de memoria del asistente (365); el worker borra los mas antiguos. Decision del titular (2026-12-07): 365. |
+| `WHATSAPP_ENABLED` | No | Canal WhatsApp de solo lectura (Cloud API de Meta). Exige `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID`. El webhook `/api/v1/whatsapp/webhook` debe ser publico (en la oficina, Tailscale Funnel solo para esa ruta) y rechaza todo lo que no venga firmado por Meta. Ver `docs/ASISTENTE_WHATSAPP_VOZ.md`. |
+| `WHATSAPP_API_BASE` | No | Base de la Graph API con su version (`https://graph.facebook.com/v26.0`); actualizarla cuando Meta retire la version. |
+| `WHATSAPP_SESSION_MINUTES` / `WHATSAPP_RETENTION_DAYS` | No | Minutos sin actividad tras los que el asistente olvida el contexto de la conversacion (30) y dias que se guarda el historial cifrado (365). |
 | `PUBLIC_SEARCH_ENABLED` | No | Ofrece al asistente la busqueda en fuentes juridicas publicas (false). Las consultas salen a Brave Search: requiere visto bueno legal (Ley 19.628 / 21.719). Sin clave el arranque falla. |
 | `PUBLIC_SEARCH_API_KEY` | Si se activa | Clave de Brave Search API. Secreto: solo en el gestor de secretos, nunca en el repositorio ni en logs. |
 | `PUBLIC_SEARCH_DOMAINS` | No | Dominios permitidos, como lista JSON (`["bcn.cl","pjud.cl"]`). Por defecto BCN/LeyChile, Poder Judicial, Tribunal Constitucional, Contraloria y Diario Oficial; lo que venga de otro dominio se descarta. |
@@ -148,6 +151,11 @@ secretos con rotacion y registro de accesos (KMS, Vault): solo saca las claves d
   `COMPOSE_FILE` respaldaria la base de desarrollo. `verify-restore.sh` necesita el mismo `COMPOSE_FILE`.
   La purga ocurre solo despues de crear y verificar el respaldo nuevo y solo toca archivos con el patron de respaldos.
   Copiarlo fuera del servidor (por ejemplo `rclone sync /var/backups/orbit remoto:orbit`; no probado aqui) y verificar la restauracion con `verify-restore.sh` periodicamente.
+- **Recuperar el sistema:** `BACKUP_PASSPHRASE=... COMPOSE_FILE=... FILES_SERVICE=api FILES_DIR=/data/storage infra/backup/restore.sh
+  <dir>/db-<marca>.dump.gpg` detiene API y worker, reemplaza la base `orbit` y los documentos, compara filas contra el conteo del
+  respaldo y vuelve a arrancar. Se niega si la base tiene estudios (`FORCE=1` para reemplazarla). Necesita el mismo `FILE_KEY` con que se
+  respaldaron los documentos. Probado con PostgreSQL local (2026-12-07), aun no sobre el Compose de produccion. En la oficina:
+  `respaldo.ps1 -Restaurar` (ver `infra/office/LEEME.md`).
 - **Alertas:** Prometheus envia a Alertmanager (`alertmanager:9093`); completar el receptor de `infra/monitoring/alertmanager.yml` y crear
   `infra/monitoring/alertmanager_smtp_password` (chmod 600) antes del primer arranque. `node-exporter` aporta disco y memoria del servidor
   (alerta con menos de 10 % de disco libre). Los logs de cada contenedor rotan a 5 archivos de 20 MB.

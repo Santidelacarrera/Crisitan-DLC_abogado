@@ -38,6 +38,7 @@ ademas del aislamiento por organizacion y, cuando corresponde, por expediente.
 | GET | `/api/v1/cases/{case_id}/access` | `cases:approve` |
 | POST | `/api/v1/cases/{case_id}/access` | `cases:approve` |
 | DELETE | `/api/v1/cases/{case_id}/access/{user_id}` | `cases:approve` |
+| POST | `/api/v1/cases/{case_id}/erase` | `data:erase` |
 | GET | `/api/v1/cases/{case_id}/history` | `cases:read` |
 | GET | `/api/v1/cases/{case_id}/movements` | `cases:read` |
 | POST | `/api/v1/cases/{case_id}/movements` | `cases:write` |
@@ -49,6 +50,7 @@ ademas del aislamiento por organizacion y, cuando corresponde, por expediente.
 | POST | `/api/v1/clients` | `clients:write` |
 | GET | `/api/v1/clients/{client_id}` | `clients:read` |
 | PATCH | `/api/v1/clients/{client_id}` | `clients:write` |
+| POST | `/api/v1/clients/{client_id}/erase` | `data:erase` |
 | GET | `/api/v1/clients/{client_id}/export` | `clients:export` |
 | GET | `/api/v1/counterparties` | `clients:read` |
 | POST | `/api/v1/counterparties` | `clients:write` |
@@ -59,6 +61,7 @@ ademas del aislamiento por organizacion y, cuando corresponde, por expediente.
 | POST | `/api/v1/documents` | `documents:upload` |
 | GET | `/api/v1/documents/{document_id}` | `cases:read` |
 | POST | `/api/v1/documents/{document_id}/approve` | `documents:approve` |
+| POST | `/api/v1/documents/{document_id}/erase` | `data:erase` |
 | PATCH | `/api/v1/documents/{document_id}/extractions/{extraction_id}` | `documents:upload` |
 | POST | `/api/v1/documents/{document_id}/extractions/{extraction_id}/confirm` | `documents:approve` |
 | POST | `/api/v1/documents/{document_id}/extractions/{extraction_id}/reject` | `documents:approve` |
@@ -92,3 +95,7 @@ ademas del aislamiento por organizacion y, cuando corresponde, por expediente.
 | POST | `/api/v1/users/{user_id}/mfa/reset` | `users:manage` |
 | PATCH | `/api/v1/users/{user_id}/password` | `users:manage` |
 | PATCH | `/api/v1/users/{user_id}/role` | `users:manage` |
+| DELETE | `/api/v1/whatsapp/link` | `cases:read` |
+| POST | `/api/v1/whatsapp/link` | `cases:read` |
+| GET | `/api/v1/whatsapp/webhook` | Publica |
+| POST | `/api/v1/whatsapp/webhook` | Publica |

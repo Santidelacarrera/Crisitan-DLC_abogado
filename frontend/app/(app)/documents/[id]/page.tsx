@@ -1,9 +1,10 @@
 "use client";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, errorText, type CaseRow, type DocumentRow, type Extraction, type Page } from "@/lib/api";
 import { can, useMe } from "@/components/Shell";
 import DocumentVersions from "@/components/DocumentVersions";
+import EraseData from "@/components/EraseData";
 import { Badge, ErrorBox, PageTitle } from "@/components/ui";
 import { useLoad } from "@/lib/use-load";
 
@@ -15,6 +16,7 @@ const ERRORS: Record<string, string> = {
 export default function DocumentReview() {
   const { id } = useParams<{ id: string }>();
   const me = useMe();
+  const router = useRouter();
   const isLawyer = can(me, "documents:approve");
   const doc = useLoad(() => api<DocumentRow>(`/documents/${id}`), [id]);
   const cases = useLoad(() => api<Page<CaseRow>>("/cases?limit=200"));
@@ -93,6 +95,14 @@ export default function DocumentReview() {
             </button>
           )}
           {!isLawyer && <span className="text-xs text-slate-500">La aprobacion final la realiza el abogado.</span>}
+        </div>
+      )}
+
+      {can(me, "data:erase") && (
+        <div className="mt-6">
+          <EraseData path={`/documents/${d.id}/erase`} name={d.filename} what="el documento"
+            consequences="Se borran el archivo, todas sus versiones, el texto y los datos extraidos."
+            onErased={() => router.push(d.case_id ? `/cases/${d.case_id}` : "/documents")} />
         </div>
       )}
     </>

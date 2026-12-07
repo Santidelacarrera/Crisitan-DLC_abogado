@@ -48,11 +48,19 @@ MFA, bloqueo por intentos, auditoria, respaldos cifrados con restauracion verifi
 1. ¿Quien es el responsable y quien el encargado si el estudio contrata hosting o un tercero opera el sistema?
 2. ¿Basta el mandato con el cliente como base de licitud para procesar sus documentos con herramientas de IA, o se requiere consentimiento especifico?
 3. ¿Se pueden enviar datos de clientes a un proveedor de IA fuera de Chile? ¿Con que contrato y garantias (Ley 21.719, transferencias internacionales)?
-4. Plazos de retencion y eliminacion: hoy no hay politica ni borrado automatico (solo archivado manual de expedientes).
+   Decision del titular (2026-12-07): se aprueba enviar datos de clientes a la IA externa (Gemini principal, Groq respaldo), con la
+   seudonimizacion de RUT, correos y celulares que ya aplica el sistema. Quedan por documentar el contrato y las garantias.
+4. Plazos de retencion y eliminacion: memoria del asistente 365 dias con borrado automatico (decision del titular, 2026-12-07); la
+   auditoria se conserva en linea al menos 365 dias y despues puede archivarse cifrada a mano (`scripts/archive_audit.py`). Expedientes y documentos no
+   caducan solos: se archivan o se suprimen a pedido.
 5. Derechos de acceso, rectificacion, supresion y portabilidad: acceso y portabilidad con `GET /clients/{id}/export` (boton "Exportar datos",
    solo abogado, auditado): datos del cliente, expedientes, partes, movimientos, eventos, tareas, documentos y extracciones en JSON; excluye
-   notas privadas, memoria del asistente y auditoria. Rectificacion: edicion normal. **Supresion: sin flujo**, porque depende de los plazos
-   de conservacion y del secreto profesional, que debe definir la revision legal.
+   notas privadas, memoria del asistente y auditoria. Rectificacion: edicion normal. **Supresion:** `POST /clients/{id}/erase`, `/cases/{id}/erase` y
+   `/documents/{id}/erase` (permiso `data:erase`, abogado y secretaria) borran definitivamente filas, texto, embeddings, versiones y
+   archivos cifrados; exigen escribir el nombre de lo que se borra. La auditoria conserva solo ids y conteos, sin nombres. Los
+   respaldos cifrados mantienen los datos hasta que caducan (30 dias). La retroalimentacion del asistente (`assistant_feedback`) no
+   esta vinculada a un expediente y no se suprime con el. Antes de suprimir, el abogado debe evaluar si alguna obligacion de
+   conservacion o el secreto profesional lo impiden: el sistema no lo decide.
 6. Datos de menores y causas reservadas: ¿requieren controles adicionales?
 7. Registro de actividades de tratamiento y evaluacion de impacto: este inventario es un punto de partida, no los sustituye.
 8. Notificacion de incidentes: no existe un procedimiento escrito (ver `RIESGOS.md`).

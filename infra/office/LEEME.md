@@ -37,6 +37,11 @@ iniciada (se puede bloquear la pantalla con Windows + L; la app sigue funcionand
 **Muy importante:** copiar `infra\office\.env.office` y `infra\office\respaldo.env` a un pendrive guardado en un lugar seguro.
 Ahi estan las claves que cifran los documentos y los respaldos: si el PC se pierde y no estan esas claves, no se puede recuperar nada.
 
+**Cifrado del disco:** los documentos van cifrados por la app, pero la base de datos (clientes, causas, notas) queda en el disco
+de Docker sin cifrar. Antes de instalar, activar **Cifrado de dispositivo** (Configuracion > Privacidad y seguridad) o
+**BitLocker** (Windows Pro) y guardar la clave de recuperacion fuera del PC. Si el disco no esta cifrado, el instalador avisa y
+pregunta si continuar.
+
 ## 4. Usarla desde el telefono
 
 1. Instalar la app **Tailscale** (App Store o Google Play) e iniciar sesion con la misma cuenta.
@@ -70,15 +75,53 @@ o se comparte solo este PC con ellos desde el menu `...` > Share.
   - Para cambiar la decision o las claves: abrir `infra\office\.env.office` con el Bloc de notas, borrar las lineas que
     empiezan con `LLM_`, guardar y volver a hacer doble clic en `instalar.cmd`; preguntara de nuevo.
 
+## Asistente por WhatsApp (opcional, version 1: solo lectura y solo texto)
+
+Requiere una cuenta de **Meta Business** verificada, una app en https://developers.facebook.com con el producto WhatsApp y un
+**numero exclusivo** para el asistente. Cada persona consulta desde su propio chat con ese numero (todavia no en un grupo).
+
+1. Abrir `infra\office\.env.office` con el Bloc de notas y agregar (los valores salen del panel de la app de Meta):
+   `WHATSAPP_ENABLED=true`, `WHATSAPP_PHONE_NUMBER_ID=...`, `WHATSAPP_ACCESS_TOKEN=...` (token permanente de un usuario del
+   sistema), `WHATSAPP_APP_SECRET=...` y `WHATSAPP_VERIFY_TOKEN=` con una frase larga inventada.
+2. Volver a hacer doble clic en `instalar.cmd`. Publica en internet **solo** la direccion del webhook (Tailscale Funnel; la primera
+   vez puede pedir activarlo en el panel de Tailscale) y la muestra al final.
+3. En Meta, en WhatsApp > Configuracion, pegar esa URL y la misma `WHATSAPP_VERIFY_TOKEN`, y suscribirse al campo `messages`.
+4. Cada usuario entra a **Mi cuenta** en la app, escribe su numero y un codigo de su app autenticadora, y queda vinculado.
+
+Un numero no vinculado no recibe respuesta. Desactivar a un usuario le corta el canal. Los mensajes se guardan cifrados 365 dias
+y cada consulta queda en la auditoria. Las notas de voz reciben un aviso: el reconocimiento de voz local no esta instalado.
+
 ## Respaldos
 
 - Se hacen solos todos los dias a las 13:00 en `Documentos\ORBIT respaldos` (cifrados; se guardan 30 dias). El resultado queda
   en `respaldo.log` dentro de esa carpeta.
-- Para tener copia fuera del PC: instalar Google Drive para escritorio y mover esa carpeta dentro de Google Drive, o copiarla
-  cada cierto tiempo a un disco externo. Si se cambia la carpeta, editar la tarea "ORBIT LEGAL respaldo" en el Programador de
-  tareas y agregar `-Destino "ruta nueva"` al final de los argumentos.
+- **Copia fuera del PC en Google Drive:** instalar [Google Drive para escritorio](https://www.google.com/drive/download/) e iniciar
+  sesion antes de `instalar.cmd`. El instalador encuentra la carpeta "Mi unidad" y cada respaldo se copia ademas a
+  `Mi unidad\ORBIT respaldos` (ya cifrado: Google no puede leerlo). Si Google Drive se instala despues, volver a hacer doble clic en
+  `instalar.cmd`. El resultado de la copia tambien queda en `respaldo.log`.
 - Para comprobar que un respaldo se puede restaurar (no toca los datos reales), en PowerShell:
   `C:\OrbitLegal\infra\office\respaldo.ps1 -Verificar "C:\ruta\db-<fecha>.dump.gpg"`
+
+## Recuperar todo en un PC nuevo (o tras un disco danado)
+
+Se necesita el pendrive con `.env.office` y `respaldo.env`, y los respaldos (de `Mi unidad\ORBIT respaldos` en Google Drive o de un
+disco externo). Sin esas dos claves los respaldos no se pueden abrir.
+
+1. En el PC nuevo, hacer los pasos 1 y 2 (Docker Desktop y Tailscale) y descomprimir `orbit-legal.zip` en `C:\OrbitLegal`.
+2. Copiar `.env.office` y `respaldo.env` del pendrive a `C:\OrbitLegal\infra\office` **antes** de instalar: asi la instalacion usa
+   las mismas claves que cifraron los documentos.
+3. Hacer doble clic en `instalar.cmd`. Cuando pida el primer usuario, **cerrar la ventana** sin responder: los usuarios vienen en el
+   respaldo.
+4. Copiar a una carpeta local (por ejemplo `C:\Restaurar`) los cuatro archivos del respaldo mas reciente que tengan la misma
+   marca de fecha: `db-<marca>.dump.gpg`, `files-<marca>.tar.gz.gpg`, `counts-<marca>.txt` y `manifest-<marca>.sha256`. Docker
+   no puede leer directamente la unidad de Google Drive.
+5. En PowerShell: `C:\OrbitLegal\infra\office\respaldo.ps1 -Restaurar "C:\Restaurar\db-<marca>.dump.gpg"`. Comprueba los
+   archivos, reemplaza la base y los documentos, y compara las filas con las del momento del respaldo. El resultado queda en
+   `respaldo.log` de esa carpeta.
+6. Volver a hacer doble clic en `instalar.cmd` para dejar programado el respaldo y entrar con los usuarios de siempre.
+
+Si la base ya tiene datos, `-Restaurar` se niega para no borrar trabajo por error; para reemplazarla de todos modos se agrega
+`-Forzar`. La restauracion se probo con PostgreSQL local; en Docker Desktop todavia no.
 
 ## Si algo falla
 

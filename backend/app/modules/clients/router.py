@@ -13,6 +13,7 @@ from app.modules.cases.models import CaseMovement, CaseParty, LegalCase
 from app.modules.cases.router import visible_cases
 from app.modules.clients.models import Client, Counterparty
 from app.modules.documents.models import Document, DocumentExtraction
+from app.modules.erasure.service import EraseIn, Erased, erase_client, matches_confirmation, remove_files
 from app.modules.identity.deps import require
 from app.modules.identity.models import User
 
@@ -193,3 +194,24 @@ def export_client(client_id: int, user: User = Depends(require("clients:export")
                  entity="client", entity_id=client.id, detail={"cases": len(out)})
     db.commit()
     return jsonable_encoder({"client": _row(client), "cases": out, "excluded": EXCLUDED_FROM_EXPORT})
+
+
+@router.post("/clients/{client_id}/erase")
+def erase_client_data(client_id: int, body: EraseIn, user: User = Depends(require("data:erase")),
+                      db: Session = Depends(get_db)):
+    """Supresion definitiva del cliente con todos sus expedientes y documentos (Ley 21.719). No se puede deshacer."""
+    client = _get_client(db, user, client_id)
+    if not matches_confirmation(client.name, body.confirm):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "confirmation_mismatch")
+    cases = db.scalars(select(LegalCase).where(LegalCase.client_id == client.id)).all()
+    visible = set(db.scalars(select(LegalCase.id).where(LegalCase.client_id == client.id, visible_cases(user))))
+    # Suprimir un expediente restringido que el usuario no puede ver seria actuar a ciegas sobre datos ajenos.
+    if any(c.id not in visible for c in cases):
+        raise HTTPException(status.HTTP_409_CONFLICT, "restricted_cases")
+    out = Erased()
+    erase_client(db, client, list(cases), out)
+    audit.record(db, "client.erased", org_id=user.organization_id, actor_id=user.id,
+                 entity="client", entity_id=client_id, detail=out.counts())
+    db.commit()
+    remove_files(out.storage_keys)
+    return {"erased": out.counts()}

@@ -54,6 +54,21 @@ if (-not $Dominio) {
 }
 Write-Host "Direccion de la app: https://$Dominio"
 
+if ($real) {
+    # Los documentos van cifrados por la app, pero la base de datos (clientes, causas, notas) queda en el disco de Docker en
+    # claro: si se roba el PC, solo el cifrado del disco la protege. La propiedad se lee sin permisos de administrador.
+    # 1 = cifrado y activo, 3 = cifrando; cualquier otro valor (2 apagado, 5 suspendido, vacio sin soporte) no protege.
+    $protection = (New-Object -ComObject Shell.Application).NameSpace("$env:SystemDrive\").Self.ExtendedProperty("System.Volume.BitLockerProtection")
+    if (@(1, 3) -notcontains $protection) {
+        Write-Host ""
+        Write-Host "ATENCION: el disco $env:SystemDrive no esta cifrado (BitLocker o Cifrado de dispositivo)." -ForegroundColor Yellow
+        Write-Host "Sin cifrado, quien se lleve el PC o su disco puede leer la base de datos de clientes y causas."
+        Write-Host "Activalo en Configuracion > Privacidad y seguridad > Cifrado de dispositivo (o BitLocker en Windows Pro) y"
+        Write-Host "guarda la clave de recuperacion fuera del PC."
+        if ((Read-Host "Continuar sin cifrado de disco? (s/n)") -notmatch "^[sS]") { throw "Instalacion detenida: activa el cifrado del disco y vuelve a ejecutar." }
+    }
+}
+
 if (-not (Test-Path $envFile)) {
     Write-Host "== Generando secretos (solo la primera vez)"
     $fileKey = [Convert]::ToBase64String((New-Secret 32)).Replace("+", "-").Replace("/", "_")
@@ -131,9 +146,30 @@ if ($real) {
     Write-Host "== Publicando la app dentro de Tailscale (HTTPS)"
     # La primera vez Tailscale puede pedir activar HTTPS en su panel: abre el enlace que muestre y vuelve a ejecutar.
     Invoke-Checked "tailscale serve" { & $tailscale serve --bg http://127.0.0.1:8080 }
+    if ($cfg.WHATSAPP_ENABLED -eq "true") {
+        # Meta solo entrega mensajes a una URL publica. Funnel publica en internet SOLO la ruta del webhook (que exige la firma
+        # de Meta); el resto de la app sigue visible solo dentro de Tailscale.
+        Write-Host "== Publicando solo el webhook de WhatsApp (Tailscale Funnel)"
+        Invoke-Checked "tailscale funnel" { & $tailscale funnel --bg --set-path /api/v1/whatsapp/webhook http://127.0.0.1:8080/api/v1/whatsapp/webhook }
+        Write-Host "URL del webhook para Meta: https://$Dominio/api/v1/whatsapp/webhook"
+    }
 
     Write-Host "== Programando el respaldo diario (13:00)"
-    $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\respaldo.ps1`""
+    # Copia fuera del PC (decision del titular, 2026-12-07): Google Drive para escritorio, en modo transmision (unidad G:,
+    # u otra letra) o en modo duplicado (carpeta del usuario). En ingles la carpeta se llama "My Drive".
+    $roots = @(Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Root }) + "$env:USERPROFILE\"
+    $drive = $roots | ForEach-Object { Join-Path $_ "Mi unidad"; Join-Path $_ "My Drive" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    $taskArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\respaldo.ps1`""
+    if ($drive) {
+        $copy = Join-Path $drive "ORBIT respaldos"
+        $taskArgs += " -Copia `"$copy`""
+        Write-Host "Copia fuera del PC: $copy (Google Drive)"
+    }
+    else {
+        Write-Host "ATENCION: no encontre Google Drive para escritorio. Los respaldos quedaran solo en este PC." -ForegroundColor Yellow
+        Write-Host "Instalalo desde https://www.google.com/drive/download/, inicia sesion y vuelve a ejecutar instalar.cmd."
+    }
+    $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $taskArgs
     $trigger = New-ScheduledTaskTrigger -Daily -At "13:00"
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2)
     Register-ScheduledTask -TaskName "ORBIT LEGAL respaldo" -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null

@@ -41,6 +41,7 @@ def to_out(user: User) -> UserOut:
         is_active=user.is_active,
         mfa_enabled=user.mfa_enabled,
         email_notifications=user.email_notifications,
+        whatsapp_number=user.whatsapp_number,
         roles=sorted(r.name for r in user.roles),
         permissions=sorted(user.permission_codes),
     )
@@ -292,7 +293,7 @@ def reset_mfa(
 @router.get("/auth/features")
 def features():
     mail = get_mailer() is not None
-    return {"password_reset": mail, "email_notifications": mail and settings.notify_email}
+    return {"password_reset": mail, "email_notifications": mail and settings.notify_email, "whatsapp": settings.whatsapp_enabled}
 
 
 @router.post("/auth/password-reset/request", status_code=status.HTTP_202_ACCEPTED,

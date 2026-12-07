@@ -5,6 +5,12 @@ import { useMe } from "@/components/Shell";
 import { ErrorBox, PageTitle } from "@/components/ui";
 import { useLoad } from "@/lib/use-load";
 
+const WA_ERRORS: Record<string, string> = {
+  mfa_required: "Primero activa la verificacion en dos pasos.",
+  invalid_number: "Numero invalido: escribelo con codigo de pais, por ejemplo +56 9 1234 5678.",
+  number_taken: "Ese numero ya esta vinculado a otro usuario.",
+};
+
 export default function ProfilePage() {
   const me = useMe();
   const [setup, setSetup] = useState<{ secret: string; otpauth_uri: string } | null>(null);
@@ -12,7 +18,9 @@ export default function ProfilePage() {
   const [current, setCurrent] = useState("");
   const [disablePassword, setDisablePassword] = useState("");
   const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
-  const features = useLoad(() => api<{ email_notifications: boolean }>("/auth/features"));
+  const features = useLoad(() => api<{ email_notifications: boolean; whatsapp: boolean }>("/auth/features"));
+  const [waNumber, setWaNumber] = useState("");
+  const [waCode, setWaCode] = useState("");
   const [emailOn, setEmailOn] = useState(me.email_notifications);
   const [next, setNext] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -27,7 +35,7 @@ export default function ProfilePage() {
       if (reload) window.location.reload();
     } catch (err) {
       const text = errorText(err);
-      setError(text === "invalid_code" ? "Codigo incorrecto." : text === "wrong_password" ? "La contrasena actual no coincide." : text);
+      setError(WA_ERRORS[text] ?? (text === "invalid_code" ? "Codigo incorrecto." : text === "wrong_password" ? "La contrasena actual no coincide." : text));
     }
   };
 
@@ -75,6 +83,28 @@ export default function ProfilePage() {
             <button className="btn" onClick={async () => setSetup(await api("/auth/mfa/setup", { method: "POST" }))}>Configurar</button>
           )}
         </div>
+
+        {features.data?.whatsapp && (
+          <div className="card space-y-2 text-sm">
+            <h2 className="font-semibold">Asistente por WhatsApp</h2>
+            <p className="text-slate-600">
+              Consulta tus expedientes escribiendo al numero del estudio. Solo lectura: crear, editar o borrar se hace aqui. Las notas de voz aun no se entienden.
+            </p>
+            {me.whatsapp_number ? (
+              <>
+                <p>Vinculado a +{me.whatsapp_number}.</p>
+                <button className="btn-ghost" onClick={() => attempt(() => api("/whatsapp/link", { method: "DELETE" }), "Numero desvinculado.", true)}>Desvincular</button>
+              </>
+            ) : (
+              <>
+                <input className="input" aria-label="Numero de WhatsApp" placeholder="+56 9 1234 5678" value={waNumber} onChange={(e) => setWaNumber(e.target.value)} />
+                <input className="input" aria-label="Codigo de verificacion para WhatsApp" inputMode="numeric" placeholder="Codigo de tu app autenticadora" value={waCode} onChange={(e) => setWaCode(e.target.value)} />
+                <button className="btn" disabled={!me.mfa_enabled} onClick={() => attempt(() => api("/whatsapp/link", { method: "POST", json: { number: waNumber, code: waCode } }), "Numero vinculado.", true)}>Vincular</button>
+                {!me.mfa_enabled && <p className="text-xs text-slate-500">Requiere la verificacion en dos pasos activa.</p>}
+              </>
+            )}
+          </div>
+        )}
 
         {features.data?.email_notifications && (
           <div className="card space-y-2 text-sm">

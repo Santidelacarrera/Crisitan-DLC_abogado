@@ -46,7 +46,7 @@ class Role(Timestamps, Base):
 
 class User(Timestamps, Base):
     __tablename__ = "users"
-    __table_args__ = (UniqueConstraint("email"),)
+    __table_args__ = (UniqueConstraint("email"), UniqueConstraint("whatsapp_number", name="uq_users_whatsapp_number"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
@@ -61,6 +61,8 @@ class User(Timestamps, Base):
     mfa_secret_enc: Mapped[str | None] = mapped_column(String(255))
     mfa_last_step: Mapped[int | None] = mapped_column(BigInteger)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Numero en formato internacional sin "+" (como lo envia Meta). Unico entre organizaciones: el webhook no sabe de cual viene.
+    whatsapp_number: Mapped[str | None] = mapped_column(String(20))
     # joined: usuario, roles y permisos en una sola consulta (se lee en cada peticion autenticada).
     roles: Mapped[list[Role]] = relationship(secondary=user_roles, lazy="joined")
 

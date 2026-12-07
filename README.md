@@ -16,7 +16,7 @@ Get-Content infra\db-init\01-app-role.sql | docker compose exec -T db psql -U or
 
 ```powershell
 cd backend
-python -m venv .venv; .\.venv\Scripts\pip install -e ".[dev]"
+python -m venv .venv; .\.venv\Scripts\pip install -c constraints.txt -e ".[dev]"
 copy .env.example .env   # definir SECRET_KEY y FILE_KEY (Fernet)
 .\.venv\Scripts\alembic upgrade head
 .\.venv\Scripts\uvicorn app.main:app --reload
