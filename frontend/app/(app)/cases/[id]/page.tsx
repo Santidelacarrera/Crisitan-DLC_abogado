@@ -1,9 +1,10 @@
 "use client";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, errorText, type CaseRow, type DocumentRow, type Page } from "@/lib/api";
 import { can, useMe } from "@/components/Shell";
 import { AccessPanel, EditCase, Parties, PrivateNotes } from "@/components/CasePanels";
+import EraseData from "@/components/EraseData";
 import { Badge, ErrorBox, PageTitle } from "@/components/ui";
 import { useLoad } from "@/lib/use-load";
 import Link from "next/link";
@@ -19,6 +20,7 @@ type Comparison = {
 export default function CaseDetail() {
   const { id } = useParams<{ id: string }>();
   const me = useMe();
+  const router = useRouter();
   const isLawyer = can(me, "cases:approve");
   const caseData = useLoad(() => api<CaseRow>(`/cases/${id}`), [id]);
   const movements = useLoad(() => api<Movement[]>(`/cases/${id}/movements`), [id]);
@@ -118,6 +120,14 @@ export default function CaseDetail() {
             {docs.data?.items.length === 0 && <li className="text-slate-500">Sin documentos aprobados.</li>}
           </ul>
         </div>
+
+        {can(me, "data:erase") && (
+          <div className="lg:col-span-3">
+            <EraseData path={`/cases/${c.id}/erase`} name={c.name} what="el expediente"
+              consequences="Se borran el expediente con sus documentos, notas privadas, partes, actuaciones, eventos y tareas. El cliente se mantiene."
+              onErased={() => router.push("/cases")} />
+          </div>
+        )}
       </div>
     </>
   );

@@ -103,6 +103,24 @@ test("exportacion de datos de un cliente (Ley 21.719)", async ({ page }) => {
   expect(data.excluded.length).toBeGreaterThan(0);
 });
 
+test("supresion definitiva de un cliente exige escribir su nombre (Ley 21.719)", async ({ page }) => {
+  await login(page, LAWYER);
+  await page.goto("/clients");
+  await page.getByPlaceholder("Nombre o razon social").fill("Cliente Para Suprimir");
+  await page.getByRole("button", { name: "Agregar cliente" }).click();
+  const row = page.getByRole("row").filter({ hasText: "Cliente Para Suprimir" });
+  await row.getByRole("button", { name: "Eliminar" }).click();
+
+  const panel = page.getByRole("region", { name: /Eliminar al cliente Cliente Para Suprimir/ });
+  const confirm = panel.getByRole("button", { name: "Eliminar definitivamente" });
+  await panel.getByLabel("Nombre para confirmar la eliminacion").fill("Cliente Para");
+  await expect(confirm).toBeDisabled();
+  await panel.getByLabel("Nombre para confirmar la eliminacion").fill("cliente para suprimir");
+  await confirm.click();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole("row").filter({ hasText: "Cliente E2E SpA" })).toBeVisible();
+});
+
 test("MFA exigido: una respuesta mfa_setup_required lleva al perfil con el aviso", async ({ page }) => {
   await login(page, LAWYER);
   // El backend de esta serie corre sin MFA_REQUIRED (lo cubre pytest); aqui se simula su respuesta para probar la interfaz.
